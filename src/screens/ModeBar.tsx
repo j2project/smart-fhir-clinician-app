@@ -77,6 +77,9 @@ export function DemoBar({
           <span className="small"> Not part of the chart</span>
         </span>
       </p>
+      <p className="mode__why small">
+        What you can see here: take a permission away, and the panel says so. It doesn’t look empty.
+      </p>
       <Pick label="Patient" options={PATIENTS} value={patient} onChange={(p) => onPick(p, demo)} />
       <Pick
         label="Show the same chart when"

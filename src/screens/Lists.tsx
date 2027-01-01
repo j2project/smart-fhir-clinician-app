@@ -1,10 +1,23 @@
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import { when } from '../dates';
-import type { Allergy, Item, Measure, Order, Problem, Statement, Value } from '../domain';
+import type { Allergy, Item, Measure, Order, Problem, Shown, Value } from '../domain';
+import {
+  NO_DATE,
+  clashWords,
+  dateWords,
+  doubtWords,
+  latestWords,
+  nameWords,
+  partWords,
+  reactionWords,
+  severityWords,
+  statementWords,
+  unreadWords,
+  valueWords,
+} from '../record-words';
 import { Badge, Button, More, Note } from '../system';
-import { allergyView, byKind } from '../together';
-import { NO_DATE, dateWords, nameWords, reactionWords, valueWords } from '../words';
+import { allergyView, byKind, isSettled } from '../together';
 
 /** Long lists start short, and say so. */
 const FIRST = 6;
@@ -81,71 +94,51 @@ export function OrderList({ items }: { items: readonly Item<Order>[] }) {
   );
 }
 
-const ABOUT: Readonly<Record<Statement['about'], string>> = {
-  all: 'allergies',
-  medication: 'medicine allergies',
-  food: 'food allergies',
-  environment: 'environmental allergies',
-};
-
-function Sentence({ statement, recorded }: { statement: Statement; recorded: string }) {
-  const about = ABOUT[statement.about];
-  if (statement.says === 'noneKnown')
-    return (
-      <Note tone="supported">
-        <span>
-          No known {about}. {recorded}.
-          {!statement.coded && ' It stands there in words, without a code.'}
-        </span>
-      </Note>
-    );
+/** Green only for what somebody confirmed. Everything else asks for a second look. */
+function Sentence({ item, settled }: { item: Item<Allergy>; settled: boolean }) {
+  const { record: r, mark } = item;
+  if (!r.statement) return null;
   return (
-    <Note tone="check">
+    <Note tone={settled ? 'supported' : 'check'}>
       <span>
-        {statement.says === 'notAsked'
-          ? `Nobody asked about ${about} yet. That isn’t the same as none.`
-          : `The record has no information about ${about}. That isn’t the same as none.`}{' '}
-        {recorded}.
+        {statementWords(r.statement)} {dateWords(r)}. {mark && <b>{mark}.</b>}
       </span>
     </Note>
   );
 }
 
+/** “High risk” and “Low risk” are FHIR’s own words for the worst that could happen next time. */
 const RISK = {
   high: { tone: 'check', word: 'High risk' },
   low: { tone: 'plain', word: 'Low risk' },
-  'unable-to-assess': { tone: 'check', word: 'Risk not known' },
+  'unable-to-assess': { tone: 'check', word: 'Unable to assess the risk' },
   none: { tone: 'check', word: 'Risk not known' },
 } as const;
 
 export function AllergyList({ items }: { items: readonly Item<Allergy>[] }) {
-  const { statements, named, disagree } = allergyView(items);
+  const { statements, named, clashes } = allergyView(items);
   return (
     <>
-      {disagree !== 'no' && (
+      {clashes.length > 0 && (
         <Note tone="check" icon="conflict">
-          <span>
-            {disagree === 'yes'
-              ? 'These records don’t agree: one says that none is known, and another names one.'
-              : 'These records may not agree: one names an allergy and doesn’t say of which kind.'}{' '}
-            Both are shown.
-          </span>
+          <span>{clashes.map(clashWords).join(' ')} All of them are shown.</span>
         </Note>
       )}
-      {statements.map(
-        ({ record: r }) =>
-          r.statement && <Sentence key={r.id} statement={r.statement} recorded={dateWords(r)} />,
-      )}
+      {statements.map((x) => (
+        <Sentence key={x.record.id} item={x} settled={isSettled(x, clashes)} />
+      ))}
       {named.length > 0 && (
         <Long all={named.length} what="allergies">
           {(most) => (
             <ul className="allergies">
               {named.slice(0, most).map(({ record: r, mark }) => {
-                const risk = RISK[r.criticality ?? 'none'];
+                const risk = RISK[r.criticality ?? 'none'],
+                  severity = severityWords(r);
                 return (
                   <li key={r.id} data-high={r.criticality === 'high' || undefined}>
                     <span className="allergies__name">{nameWords(r, 'allergy')}</span>
                     <Badge tone={risk.tone}>{risk.word}</Badge>
+                    {severity && <Badge tone="plain">{severity}</Badge>}
                     <span className="small">{reactionWords(r)}</span>
                     <span className="small muted">{dateWords(r)}</span>
                     <Mark text={mark} />
@@ -180,6 +173,19 @@ function Amounts({ value }: { value: Value | null }) {
   );
 }
 
+/** What else stands in the same record. Nothing in it disappears without a word. */
+function Besides({ record: r }: { record: Measure }) {
+  const unread = unreadWords(r);
+  return (
+    <>
+      {r.others.length > 0 && (
+        <span className="small">In the same record: {partWords(r.others)}</span>
+      )}
+      {unread && <span className="small muted">{unread}</span>}
+    </>
+  );
+}
+
 function Reading({ item: { record: r, mark } }: { item: Item<Measure> }) {
   return (
     <div className="reading">
@@ -188,28 +194,19 @@ function Reading({ item: { record: r, mark } }: { item: Item<Measure> }) {
         {when(r.date) ?? NO_DATE}
         {r.range && <span className="reading__range">Range in the record: {r.range}</span>}
       </span>
+      <Besides record={r} />
       <Mark text={mark} />
     </div>
   );
 }
 
-export function MeasureList({
-  items,
-  newestKnown,
-  what,
-}: {
-  items: readonly Item<Measure>[];
-  newestKnown: boolean;
-  what: string;
-}) {
-  const groups = byKind(items);
+export function MeasureList({ shown, what }: { shown: Shown<Measure>; what: string }) {
+  const { items, leftOut, latestKnown } = shown,
+    { groups, unplaced } = byKind(items, leftOut),
+    doubts = groups.filter((g) => g.doubts.length > 0).length;
   return (
     <>
-      <p className="small muted">
-        {newestKnown
-          ? 'The latest value of each kind'
-          : 'One value of each kind. A newer one may be missing.'}
-      </p>
+      <p className="small muted">{latestWords(latestKnown, unplaced, doubts)}</p>
       <Long all={groups.length} what="kinds">
         {(most) => (
           <ul className="measures">
@@ -219,6 +216,11 @@ export function MeasureList({
                 <div className="stack stack--s">
                   {g.latest.map((x) => (
                     <Reading key={x.record.id} item={x} />
+                  ))}
+                  {g.doubts.map((d) => (
+                    <span key={d} className="doubt small">
+                      {doubtWords(d)}
+                    </span>
                   ))}
                 </div>
               </li>
@@ -237,6 +239,7 @@ export function MeasureList({
                   {when(r.date) ?? NO_DATE}
                   {mark && `. ${mark}`}
                 </span>
+                <Besides record={r} />
               </li>
             ))}
           </ul>

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import type { Access, Item, LeftOut, Panel, PanelKey, Shown } from '../domain';
+import type { Access, LeftOut, Panel, PanelKey, Shown } from '../domain';
 import { ASKED } from '../permissions';
+import { leftOutDate } from '../record-words';
 import { Button, Icon, IconTile, More, Note, Skeleton } from '../system';
 import type { IconName, Tone } from '../system';
 import {
@@ -30,15 +31,21 @@ function LeftOutList({ all }: { all: readonly LeftOut[] }) {
         // The list never changes its order, and records without an id share one.
         <li key={i}>
           <span>{x.what ?? 'A record that isn’t named here'}</span>
-          <span className="small muted">{x.why}</span>
+          <span className="small muted">{[x.why, leftOutDate(x)].filter(Boolean).join('. ')}</span>
         </li>
       ))}
     </ul>
   );
 }
 
+const CLOSED = {
+  missing: 'the record system didn’t give it permission to read them.',
+  unusable: 'the record system gave it a permission that this app can’t use.',
+  refused: 'the record system refused the search.',
+};
+
 /** A closed door, with its own words. It must never be taken for an empty list. */
-function Closed({ k, why }: { k: PanelKey; why: 'missing' | 'refused' }) {
+function Closed({ k, why }: { k: PanelKey; why: keyof typeof CLOSED }) {
   const { many } = NOUNS[k];
   return (
     <div className="closed" data-tone={k === 'allergies' ? 'stopped' : 'check'}>
@@ -46,15 +53,13 @@ function Closed({ k, why }: { k: PanelKey; why: 'missing' | 'refused' }) {
         <Icon name="stopped" size="l" />
       </span>
       <div className="stack stack--s">
-        <h3>Not allowed to look</h3>
+        <h3>{why === 'unusable' ? 'Not able to look' : 'Not allowed to look'}</h3>
         <p>
-          There may be {many}. This app can’t tell, because{' '}
-          {why === 'missing'
-            ? 'the record system didn’t give it permission to read them.'
-            : 'the record system refused the search.'}
+          There may be {many}. This app can’t tell, because {CLOSED[why]}
         </p>
         <p className="small">
-          Look in the record system itself, or ask its administrator for this permission.
+          Look in the record system itself, or ask its administrator for this permission
+          {why === 'unusable' && ', without a limit'}.
         </p>
       </div>
     </div>
@@ -89,13 +94,13 @@ function Content<T>({
   children,
 }: {
   shown: Shown<T>;
-  children: (items: readonly Item<T>[], newestKnown: boolean) => ReactNode;
+  children: (shown: Shown<T>) => ReactNode;
 }) {
   const { items, leftOut, rest, newestKnown } = shown,
     more = restWords(rest, newestKnown, items.length + leftOut.length);
   return (
     <>
-      {items.length > 0 && children(items, newestKnown)}
+      {items.length > 0 && children(shown)}
       {more && <Note tone="check">{more}</Note>}
       {leftOut.length > 0 && items.length > 0 && (
         <More icon="filter" title={leftOutCount(shown)}>
@@ -117,7 +122,7 @@ function Body<T>({
   panel: Panel<T>;
   signedOut: boolean;
   onAgain: () => void;
-  children: (items: readonly Item<T>[], newestKnown: boolean) => ReactNode;
+  children: (shown: Shown<T>) => ReactNode;
 }) {
   const { many } = NOUNS[k];
   switch (panel.is) {
@@ -193,11 +198,12 @@ const GATE: Readonly<Record<Access['is'], { word: string; icon: IconName }>> = {
 /** Every panel ends with the permission behind it. */
 function Gate({ k, access, refused }: { k: PanelKey; access: Access; refused: boolean }) {
   const is = refused ? 'none' : access.is,
+    unusable = access.is === 'none' && access.why === 'unusable',
     asked = ASKED.find((a) => a.part === k);
   return (
     <p className="gate small" data-is={is}>
       <Icon name={GATE[is].icon} size="s" />
-      <span>{GATE[is].word}</span>
+      <span>{unusable ? 'Not usable' : GATE[is].word}</span>
       {asked && <Scope of={asked} />}
     </p>
   );
@@ -219,7 +225,7 @@ export function PanelCard<T>({
   /** One line that always stands here, such as what an order doesn’t mean. */
   note?: string;
   onAgain: () => void;
-  children: (items: readonly Item<T>[], newestKnown: boolean) => ReactNode;
+  children: (shown: Shown<T>) => ReactNode;
 }) {
   return (
     <section

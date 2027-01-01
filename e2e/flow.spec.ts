@@ -285,6 +285,50 @@ test('R23 the title doesn’t name the patient, and a link out opens a tab that 
   await expect(link).toHaveAttribute('rel', /noreferrer/);
 });
 
+test('R22 the app’s own records are called that in the first line and beside the patient', async ({
+  page,
+}) => {
+  for (const path of ['/', '/#/own/walter/ran-out', '/#/own/dalia/no-answer']) {
+    await page.goto(path);
+    await expect(page.locator('.banner__read dt')).toHaveText('The app’s own records');
+    await expect(page.getByText('The app’s own records, all made up.').first()).toBeVisible();
+    await expect(page.getByText(/^Practice server/)).toHaveCount(0);
+  }
+});
+
+test('the demo controls say what a visitor can see here', async ({ page }) => {
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await expect(page.getByRole('region', { name: 'Demo controls' })).toContainText(
+      'take a permission away, and the panel says so',
+    );
+  }
+});
+
+test('H11 at twice the text size no name of a value is cut inside a word', async ({ page }) => {
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    await expect(title(page)).toHaveText('Ines Calloway');
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    const cut = await page.locator('.measures .lines__name').evaluateAll((all) =>
+      all.flatMap((el) => {
+        const text = el.firstChild;
+        if (!text) return [];
+        return [...(text.textContent ?? '').matchAll(/\S+/g)].flatMap((m) => {
+          const range = document.createRange();
+          range.setStart(text, m.index);
+          range.setEnd(text, m.index + m[0].length);
+          const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+          return lines.size > 1 ? [m[0]] : [];
+        });
+      }),
+    );
+    expect(cut, `at ${width} px`).toEqual([]);
+  }
+});
+
 test('R22 the first line always says that nothing here is for clinical use', async ({ page }) => {
   for (const path of ['/', '/#/own/walter/ran-out', '/?iss=https://records.example.com&launch=x']) {
     await page.goto(path);

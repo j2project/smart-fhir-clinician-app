@@ -8,8 +8,9 @@ import { ChartScreen } from './screens/ChartScreen';
 import { DemoBar, VisitBar } from './screens/ModeBar';
 import { Page, Refused } from './screens/Page';
 import { ALONE } from './smart/servers';
-import { forget, signIn } from './smart/session';
+import { endVisit, signIn } from './smart/session';
 import type { Pass } from './smart/session';
+import { forget } from './smart/tab';
 import { Button, Shell, Skeleton, useFreshPage, useNotify, usePageTitle, useRoute } from './system';
 
 const NAME = 'SMART on FHIR Clinician App';
@@ -79,24 +80,21 @@ function VisitChart({
       document.removeEventListener('visibilitychange', look);
     };
   }, [pass]);
-  // A pass that ran out opens nothing any more, so this tab doesn’t keep it.
   const end = useCallback(() => {
     setOver(true);
-    forget();
-  }, []);
+    endVisit(pass.way);
+  }, [pass.way]);
   return (
-    <div className="stack">
-      <VisitBar pass={pass} over={over} onSignOut={onSignOut} />
-      <ChartScreen
-        source={source}
-        scope={pass.scope}
-        way={pass.way}
-        over={over}
-        onOver={end}
-        onSignIn={onSignIn}
-        onOwn={onSignOut}
-      />
-    </div>
+    <ChartScreen
+      bar={<VisitBar pass={pass} over={over} onSignOut={onSignOut} />}
+      source={source}
+      scope={pass.scope}
+      way={pass.way}
+      over={over}
+      onOver={end}
+      onSignIn={onSignIn}
+      onOwn={onSignOut}
+    />
   );
 }
 
@@ -118,7 +116,7 @@ function Screens({ now, setNow }: { now: Now; setNow: (now: Now) => void }) {
   const goSignIn = () => {
     setNow({ is: 'waiting' });
     void signIn(ALONE, null).then((x) => {
-      if (x !== 'leaving') setNow({ is: 'refused', why: x });
+      if (typeof x !== 'string') setNow({ is: 'refused', why: x });
     });
   };
   const goOwn = () => {
@@ -140,6 +138,14 @@ function Screens({ now, setNow }: { now: Now; setNow: (now: Now) => void }) {
       <section className="page j-card">
         <h1>Opening the practice server</h1>
         <Skeleton label="Checking the record system and the sign-in" lines={3} />
+        <Button
+          icon="record"
+          tip="Stops the sign-in, and shows made-up patients that come with the app"
+          // The second click of a double click on “Open it with the practice server” may land here.
+          onClick={(e) => e.detail < 2 && goOwn()}
+        >
+          Use the app’s own records
+        </Button>
       </section>
     );
   if (now.is === 'refused') return <Refused why={now.why} onSignIn={goSignIn} onOwn={goOwn} />;

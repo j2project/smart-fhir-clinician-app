@@ -59,11 +59,19 @@ export type Filter = readonly (readonly [name: string, value: string])[];
 
 /** What the reader may ask for. Several filters mean several searches. An empty list means no search at all. */
 export type Allowed =
-  { readonly is: 'all' } | { readonly is: 'only'; readonly filters: readonly Filter[] };
+  | { readonly is: 'all' }
+  | {
+      readonly is: 'only';
+      readonly filters: readonly Filter[];
+      /** Something was granted for this record type, and the app can’t keep to its limits. So it doesn’t use it. */
+      readonly unusable: boolean;
+    };
 export type Granted = ReadonlyMap<Part, Allowed>;
 
 const CATEGORY = 'http://terminology.hl7.org/CodeSystem/observation-category';
-const LINE = /^patient\/(\*|[A-Za-z]{1,40})\.([a-z*]{1,10})(?:\?(.{1,1000}))?$/;
+const LINE = /^(patient|user|system)\/(\*|[A-Za-z]{1,40})\.([a-z*]{1,10})(?:\?(.*))?$/;
+/** A longer one isn’t read, and it can’t be used either. */
+const LONGEST = 1000;
 
 /** “rs” and the older “read” both mean reading. The letters have one order, and anything else isn’t understood. */
 function letters(text: string): string {
@@ -85,34 +93,48 @@ function conditions(query: string): Filter | null {
   return all.length > 0 && plain ? all : null;
 }
 
-/** What one narrower permission means for a panel: everything the panel needs, a part of it, or nothing. */
-function forPanel(filter: Filter, asked: Asked): Filter | 'all' | null {
+/** A category the app can’t place may still be the one this panel needs. */
+const isOtherCategory = (value: string) =>
+  value.split(',').every((v) => !v.includes('|') || v.startsWith(`${CATEGORY}|`));
+
+/** What one narrower permission means for a panel: everything it needs, a part of it, nothing it needs, or something the app can’t use. */
+function forPanel(filter: Filter, asked: Asked): Filter | 'all' | 'other' | 'unusable' {
   const { category } = asked;
   if (!category) return filter;
   const mine = (value: string) =>
     value.split(',').some((v) => v === category || v === `${CATEGORY}|${category}`);
-  if (!filter.every(([name, value]) => name !== 'category' || mine(value))) return null;
+  const foreign = filter.filter(([name, value]) => name === 'category' && !mine(value));
+  if (foreign.length > 0)
+    return foreign.some(([, value]) => isOtherCategory(value)) ? 'other' : 'unusable';
   const others = filter.filter(([name]) => name !== 'category');
   return others.length === 0 ? 'all' : others;
 }
 
 function allowed(asked: Asked, scopes: readonly string[]): Allowed {
   const filters: Filter[] = [];
+  let unusable = false;
   for (const scope of scopes) {
-    const m = LINE.exec(scope);
-    if (!m || (m[1] !== '*' && m[1] !== asked.type)) continue;
-    if (!letters(m[2] ?? '').includes(asked.part === 'patient' ? 'r' : 's')) continue;
-    if (m[3] === undefined) return { is: 'all' };
+    const [, whose, type, verbs = '', query] = LINE.exec(scope) ?? [];
+    if (whose === undefined || (type !== '*' && type !== asked.type)) continue;
+    const may = letters(verbs);
+    if (!/[rs]/.test(may)) continue;
+    // Only permissions for this one patient count, because the app asked for no others.
+    if (whose !== 'patient' || !may.includes(asked.part === 'patient' ? 'r' : 's')) {
+      unusable = true;
+      continue;
+    }
+    if (query === undefined) return { is: 'all' };
     // The patient is one record, read by its id. A narrower permission for it can’t be repeated there.
-    const filter = asked.part === 'patient' ? null : conditions(m[3]);
-    const mine = filter && forPanel(filter, asked);
+    const filter = asked.part === 'patient' || query.length > LONGEST ? null : conditions(query);
+    const mine = filter ? forPanel(filter, asked) : 'unusable';
     if (mine === 'all') return { is: 'all' };
-    if (mine) filters.push(mine);
+    if (mine === 'unusable') unusable = true;
+    else if (mine !== 'other') filters.push(mine);
   }
-  return { is: 'only', filters };
+  return { is: 'only', filters, unusable };
 }
 
-/** Reads the answer of the server. Only permissions for this one patient count, because the app asked for no others. */
+/** Reads the answer of the server. */
 export function readGranted(scope: string): Granted {
   const scopes = scope.split(/\s+/).filter(Boolean);
   return new Map(ASKED.map((a) => [a.part, allowed(a, scopes)]));
@@ -136,6 +158,8 @@ function inWords(filter: Filter): string {
 /** The same answer for the screens, in words. */
 export function accessTo(part: Part, granted: Granted): Access {
   const a = granted.get(part);
-  if (!a || (a.is === 'only' && a.filters.length === 0)) return { is: 'none' };
+  if (!a) return { is: 'none', why: 'missing' };
+  if (a.is === 'only' && a.filters.length === 0)
+    return { is: 'none', why: a.unusable ? 'unusable' : 'missing' };
   return a.is === 'all' ? { is: 'all' } : { is: 'part', limits: a.filters.map(inWords) };
 }

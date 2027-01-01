@@ -35,6 +35,12 @@ const fresh = () => ({
   extra: [] as { type: string; raw: object }[],
   /** The address of the next page, when a test wants a strange one. */
   next: null as string | null,
+  /** Questions that get no answer until `letGo` is called. */
+  hang: new Set<'settings' | 'token'>(),
+  /** Other records in place of the patient’s own, for one record type. */
+  records: new Map<string, object[]>(),
+  /** More fields for the patient’s own record. */
+  person: {} as object,
 });
 export type Knobs = ReturnType<typeof fresh>;
 
@@ -62,6 +68,9 @@ export class StandIn {
   readonly refused: string[] = [];
   knobs = fresh();
   origin = '';
+  /** Every pass that was given out, so a test can look for it where it doesn’t belong. */
+  readonly passes: string[] = [];
+  #held: (() => void)[] = [];
   #codes = new Map<string, Launch>();
   #passes = new Map<string, OwnPatient>();
   #pages = new Map<string, unknown[]>();
@@ -86,8 +95,10 @@ export class StandIn {
   }
 
   reset() {
+    this.letGo();
     this.seen.length = 0;
     this.refused.length = 0;
+    this.passes.length = 0;
     this.knobs = fresh();
     for (const kept of [this.#codes, this.#passes, this.#pages]) kept.clear();
   }
@@ -95,6 +106,16 @@ export class StandIn {
   /** Every pass stops working at once, as when a server ends a session early. */
   endPasses() {
     this.#passes.clear();
+  }
+
+  /** Answers everything that was kept waiting. */
+  letGo() {
+    this.knobs.hang.clear();
+    for (const go of this.#held.splice(0)) go();
+  }
+
+  async #hang(what: 'settings' | 'token') {
+    if (this.knobs.hang.has(what)) await new Promise<void>((go) => this.#held.push(go));
   }
 
   /** The record requests, as “Condition” or “Patient/ines”. */
@@ -127,6 +148,7 @@ export class StandIn {
 
     if (url.pathname.endsWith('/fhir/.well-known/smart-configuration')) {
       const at = `${this.origin}/v/r4/auth`;
+      await this.#hang('settings');
       this.#json(response, 200, {
         authorization_endpoint: this.knobs.authorize ?? `${at}/authorize`,
         token_endpoint: `${at}/token`,
@@ -140,6 +162,7 @@ export class StandIn {
       return;
     }
     if (url.pathname === '/v/r4/auth/token') {
+      await this.#hang('token');
       this.#token(fields, response);
       return;
     }
@@ -227,6 +250,7 @@ export class StandIn {
     }
     const pass = random();
     this.#passes.set(pass, launch.patient);
+    this.passes.push(pass);
     this.#json(response, 200, {
       access_token: pass,
       token_type: 'Bearer',
@@ -253,7 +277,7 @@ export class StandIn {
     if (type === 'Patient') {
       const who = OWN[patient].find((r) => r.type === 'Patient')?.raw;
       if (path !== `/Patient/${patient}`) return void response.writeHead(404).end();
-      this.#json(response, 200, who);
+      this.#json(response, 200, { ...who, ...this.knobs.person });
       return;
     }
     const kept = this.#pages.get(fields._getpages ?? '');
@@ -266,9 +290,12 @@ export class StandIn {
       return;
     }
     const category = fields.category?.split('|').at(-1);
-    const found = OWN[patient]
-      .filter((r) => r.type === type && (category === undefined || r.tag === category))
-      .map((r): unknown => r.raw);
+    const other = this.knobs.records.get(type);
+    const found = other
+      ? other.filter((r) => category === undefined || JSON.stringify(r).includes(category))
+      : OWN[patient]
+          .filter((r) => r.type === type && (category === undefined || r.tag === category))
+          .map((r): unknown => r.raw);
     this.#page(response, [
       ...found,
       ...this.knobs.extra.filter((x) => x.type === type).map((x) => x.raw),

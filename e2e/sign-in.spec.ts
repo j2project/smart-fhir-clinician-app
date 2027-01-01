@@ -30,6 +30,9 @@ const stored = (page: Page) =>
     ),
   );
 
+/** How the visit ended, and nothing about the patient. first-review.spec.ts looks inside. */
+const ONLY_A_NOTE = ['smart-fhir-clinician-app'];
+
 test('R4 R8 opens from a chart: whose it is, both numbers, and nothing left in the address', async ({
   page,
   site,
@@ -45,6 +48,8 @@ test('R4 R8 opens from a chart: whose it is, both numbers, and nothing left in t
   await expect(banner).toContainText('Practice server');
   await expect(panel(page, 'Vital signs')).toContainText('134/82');
   await expect(page.getByText('Practice server with made-up patients')).toBeVisible();
+  // R22 The other source isn’t named anywhere on a visit.
+  await expect(page.locator('body')).not.toContainText('The app’s own records');
 });
 
 test('R4 opens by itself: the button, a patient list at the server, the chart', async ({
@@ -313,7 +318,7 @@ test('R16 when the time is up, the chart stays, the pass goes, and the way back 
   await expect(page.getByRole('button', { name: 'Sign in again' })).toHaveCount(0);
   // It ran out. Nobody signed out.
   await expect(page.getByRole('region', { name: 'Connection' })).not.toContainText('Signed out');
-  expect(await stored(page)).toEqual([]);
+  expect(await stored(page)).toEqual(ONLY_A_NOTE);
 });
 
 test('R16 opened by itself, the same message has a button that signs in again', async ({
@@ -379,7 +384,7 @@ test('R16 after the computer slept, the time is checked again as soon as somebod
     window.dispatchEvent(new Event('focus'));
   });
   await expect(page.getByRole('alert')).toContainText('The sign-in ran out');
-  expect(await stored(page)).toEqual([]);
+  expect(await stored(page)).toEqual(ONLY_A_NOTE);
 });
 
 test('R23 a double click on “Sign out” doesn’t start a new sign-in', async ({

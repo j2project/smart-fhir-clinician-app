@@ -160,7 +160,7 @@ export const OWN: Readonly<Record<OwnPatient, readonly OwnRecord[]>> = {
     ines.allergy(snomed('91936005', 'Penicillin'), '2011-06-03', {
       category: ['medication'],
       criticality: 'high',
-      reaction: [{ manifestation: [snomed('39579001', 'Anaphylaxis')] }],
+      reaction: [{ manifestation: [snomed('39579001', 'Anaphylaxis')], severity: 'severe' }],
     }),
     ines.problem(snomed('433144002', 'Chronic kidney disease, stage 3'), '2023-09-19', LISTED),
     ines.problem(snomed('44054006', 'Type 2 diabetes'), '2014-05', LISTED),

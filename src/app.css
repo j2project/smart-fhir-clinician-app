@@ -40,6 +40,14 @@ code {
 .mode__what .small {
   display: block;
 }
+.mode__why {
+  flex: 1 1 100%;
+  order: -1;
+}
+.doubt {
+  color: var(--evidence-provisional);
+  font-weight: 600;
+}
 .pick {
   display: grid;
   gap: var(--space-1);
@@ -341,6 +349,17 @@ html:has(.banner[data-loose]) {
 }
 .measures {
   container-type: inline-size;
+}
+/* Very large text on a phone: the value goes under its name, so no word is cut inside. */
+@container (max-width: 15rem) {
+  .measures li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 7rem) {
+  .measures .lines__name {
+    font-size: 0.9rem;
+  }
 }
 /* A number with many decimals needs the whole line. Cut in two, it reads as two numbers. */
 @container (max-width: 25rem) {

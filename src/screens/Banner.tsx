@@ -51,6 +51,12 @@ export function Banner({
             {years !== null && <span className="muted"> ({years} years)</span>}
           </dd>
         </div>
+        {(!who.active || who.replaced) && (
+          <div>
+            <dt>This record</dt>
+            <dd>{who.replaced ? 'Replaced by another one' : 'Not active'}</dd>
+          </div>
+        )}
         {who.died !== false && (
           <div>
             <dt>Died</dt>

@@ -39,12 +39,21 @@ const values = {
   valueString: text,
   valueBoolean: z.optional(z.boolean()),
   valueInteger: z.optional(z.number()),
+  // Kinds this app can’t show. It has to know that one was there, so it can say so.
+  valueRange: z.optional(z.unknown()),
+  valueRatio: z.optional(z.unknown()),
+  valueSampledData: z.optional(z.unknown()),
+  valueTime: z.optional(z.unknown()),
+  valueDateTime: z.optional(z.unknown()),
+  valuePeriod: z.optional(z.unknown()),
 };
 export type Values = z.infer<z.ZodMiniObject<typeof values>>;
 
 export const PatientShape = z.object({
   resourceType: z.literal('Patient'),
   ...base,
+  active: z.optional(z.boolean()),
+  link: z.optional(z.array(z.object({ type: text }))),
   name: z.optional(
     z.array(
       z.object({
@@ -94,7 +103,7 @@ export const AllergyShape = z.object({
   criticality: text,
   code: z.optional(Concept),
   ...dates,
-  reaction: z.optional(z.array(z.object({ manifestation: z.array(Concept) }))),
+  reaction: z.optional(z.array(z.object({ manifestation: z.array(Concept), severity: text }))),
 });
 
 export const MeasureShape = z.object({

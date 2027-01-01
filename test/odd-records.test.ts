@@ -1,11 +1,13 @@
 /** Every sentence has to stay true for records nobody had in mind when it was written. */
 import { describe, expect, it } from 'vitest';
-import { cameNewestFirst, toPanel, RULES } from '../src/domain';
+import { RULES } from '../src/counts';
+import { cameNewestFirst, toPanel } from '../src/domain';
 import type { Panel, Panels, Read } from '../src/domain';
 import { accessTo, readGranted } from '../src/permissions';
 import { checkAllergies, checkMeasures, checkOrders, checkProblems } from '../src/records/check';
 import { allergyView } from '../src/together';
-import { gapWords, nameWords, reactionWords, restWords, valueWords } from '../src/words';
+import { nameWords, reactionWords, valueWords } from '../src/record-words';
+import { gapWords, restWords } from '../src/words';
 
 const who = { patient: 'one', base: 'https://records.example.org/fhir' };
 const TERMS = 'http://terminology.hl7.org/CodeSystem';
@@ -99,7 +101,7 @@ describe('names', () => {
 });
 
 describe('text that is joined from pieces', () => {
-  it('is cut after it’s joined, and the cut can be seen', () => {
+  it('R12 is cut after it’s joined, and the sentence says so', () => {
     const reaction = Array.from({ length: 90 }, () => ({ manifestation: [{ text: 'Itching' }] }));
     const [a] = checkAllergies([allergy({ reaction })], who).records;
     const words = a ? reactionWords(a) : '';
@@ -113,7 +115,7 @@ describe('text that is joined from pieces', () => {
     const [m] = checkMeasures([lab({ valueString: undefined, component })], who).records;
     const main = m?.value ? valueWords(m.value).main : '';
     expect(main.length).toBeLessThan(620);
-    expect(main.endsWith('…')).toBe(true);
+    expect(main).toContain('78 more parts aren’t shown here');
   });
 
   it('a permission with hidden signs can’t turn our own sentence around', () => {
@@ -162,14 +164,18 @@ describe('allergies that may not agree', () => {
       [none, allergy({ code: { text: 'Penicillin' }, ...x })],
       who,
     );
-    return allergyView(records.map((record) => ({ record, mark: null }))).disagree;
+    return allergyView(records.map((record) => ({ record, mark: null }))).clashes;
   };
   it('R25 tells yes, no and “can’t tell” apart', () => {
-    expect(view('716186003', {})).toBe('yes');
-    expect(view('409137002', { category: ['medication'] })).toBe('yes');
-    expect(view('409137002', { category: ['food'] })).toBe('no');
-    // Nobody wrote down what kind of allergy it is.
-    expect(view('409137002', {})).toBe('maybe');
+    expect(view('716186003', {})).toMatchObject([{ sure: true }]);
+    expect(view('409137002', { category: ['medication'] })).toMatchObject([{ sure: true }]);
+    expect(view('409137002', { category: ['food'] })).toEqual([]);
+    // Nobody wrote down what kind of allergy it is, or the kind doesn’t settle it.
+    for (const category of [undefined, ['biologic'], ['food', 'biologic'], ['new-kind']])
+      expect(view('409137002', { category }), String(category)).toMatchObject([{ sure: false }]);
+    for (const category of [['environment'], ['biologic'], undefined])
+      expect(view('1003774007', { category }), String(category)).toMatchObject([{ sure: false }]);
+    expect(view('1003774007', { category: ['food'] })).toEqual([]);
   });
 });
 
@@ -180,6 +186,8 @@ describe('what a screen reader hears', () => {
       items: [],
       leftOut: [],
       newestKnown: true,
+      latestKnown: true,
+      sorted: true,
       rest,
     });
     const whole = found({ is: 'none' });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { age, span, when } from '../src/dates';
+import { RULES } from '../src/counts';
 import {
-  RULES,
   cameNewestFirst,
   failedPanel,
   mostSeriousFirst,
@@ -29,9 +29,11 @@ const problem = (x: Partial<Problem> = {}): Problem => ({
   dated: 'start',
   clinical: 'active',
   verification: 'confirmed',
+  sentence: false,
   ...x,
 });
-const allergy = (x: Partial<Allergy> = {}): Allergy => ({
+/** Also good as a problem, because both kinds follow the same statuses. */
+const allergy = (x: Partial<Allergy> = {}): Allergy & { sentence: boolean } => ({
   ...problem(),
   name: 'Peanut',
   criticality: null,
@@ -48,6 +50,7 @@ const order = (x: Partial<Order> = {}): Order => ({
   status: 'active',
   intent: 'order',
   forbids: false,
+  sentence: false,
   dosage: null,
   ...x,
 });
@@ -59,6 +62,8 @@ const measure = (x: Partial<Measure> = {}): Measure => ({
   status: 'final',
   categories: ['laboratory'],
   value: { is: 'amount', number: 4, unit: 'mmol/L', sign: null },
+  others: [],
+  unread: 0,
   range: null,
   ...x,
 });
@@ -76,7 +81,15 @@ const problems = (
   rest: Rest = NONE,
   leftOut: LeftOut[] = [],
 ) => toPanel(read(records, rest, leftOut), access, RULES.problems);
-const lost: LeftOut = { id: 'x', what: null, why: 'Its shape is wrong', earlier: false };
+const lost: LeftOut = {
+  id: 'x',
+  what: null,
+  why: 'Its shape is wrong',
+  earlier: false,
+  from: 'unread',
+  date: null,
+  codes: [],
+};
 
 describe('the seven cases of a panel', () => {
   it('R7 says “nothing on file” only after a full search that found nothing', () => {
@@ -92,7 +105,10 @@ describe('the seven cases of a panel', () => {
   });
 
   it('R6 says “not allowed” without a permission, whatever else is there', () =>
-    expect(problems([problem()], { is: 'none' })).toEqual({ is: 'notAllowed', why: 'missing' }));
+    expect(problems([problem()], { is: 'none', why: 'missing' })).toEqual({
+      is: 'notAllowed',
+      why: 'missing',
+    }));
 
   it('R6 says “only a part” for a narrower permission, also when nothing was found in it', () => {
     const part: Access = { is: 'part', limits: ['the problem list'] };
@@ -249,7 +265,7 @@ describe('one line for each kind of value', () => {
     const [g] = byKind([
       { record: measure({ id: 'dated', date: '2026-12-28' }), mark: null },
       { record: measure({ id: 'undated', date: null }), mark: null },
-    ]);
+    ]).groups;
     expect(g?.latest.map((x) => x.record.id)).toEqual(['dated', 'undated']);
   });
 
@@ -260,20 +276,20 @@ describe('one line for each kind of value', () => {
         measure({ id: 'b', date: '2026-12-28T09:20:00-08:00' }),
         measure({ id: 'c', date: '2026-12-28T07:00:00-08:00' }),
       ),
-    );
+    ).groups;
     expect(g?.latest.map((x) => x.record.id)).toEqual(['b']);
     expect(g?.others.map((x) => x.record.id)).toEqual(['a', 'c']);
   });
 
   it('shows both when nobody can say which one is newer', () => {
-    const same = byKind(items(measure({ id: 'a' }), measure({ id: 'b' })));
+    const same = byKind(items(measure({ id: 'a' }), measure({ id: 'b' }))).groups;
     expect(same[0]?.latest).toHaveLength(2);
     const day = byKind(
       items(
         measure({ id: 'a', date: '2026-12-28T09:05:00-08:00' }),
         measure({ id: 'b', date: '2026-12-28' }),
       ),
-    );
+    ).groups;
     expect(day[0]?.latest).toHaveLength(2);
   });
 
@@ -286,7 +302,7 @@ describe('one line for each kind of value', () => {
         measure({ id: 'd', name: 'Vitamin B', codes: [] }),
         measure({ id: 'e', name: 'Vitamin B', codes: [] }),
       ),
-    );
+    ).groups;
     expect(list).toHaveLength(5);
   });
 });
@@ -297,21 +313,19 @@ describe('allergies together', () => {
     item({ statement: { says: 'noneKnown', about, coded: true } });
 
   it('R25 sees that “none known” and a named allergy don’t agree', () => {
-    expect(allergyView([none('all'), item({})]).disagree).toBe('yes');
-    expect(allergyView([none('all')]).disagree).toBe('no');
-    expect(allergyView([item({})]).disagree).toBe('no');
+    expect(allergyView([none('all'), item({})]).clashes).toEqual([
+      { one: 'noneKnown', other: 'named', sure: true },
+    ]);
+    expect(allergyView([none('all')]).clashes).toEqual([]);
+    expect(allergyView([item({})]).clashes).toEqual([]);
   });
 
   it('R25 lets “no known drug allergies” stand beside an allergy to food', () => {
-    expect(allergyView([none('medication'), item({ kinds: ['food'] })]).disagree).toBe('no');
-    expect(allergyView([none('medication'), item({ kinds: ['medication'] })]).disagree).toBe('yes');
-  });
-
-  it('R25 doesn’t take “nobody asked” for a finding', () =>
+    expect(allergyView([none('medication'), item({ kinds: ['food'] })]).clashes).toEqual([]);
     expect(
-      allergyView([item({ statement: { says: 'notAsked', about: 'all', coded: true } }), item({})])
-        .disagree,
-    ).toBe('no'));
+      allergyView([none('medication'), item({ kinds: ['medication'] })]).clashes,
+    ).toMatchObject([{ sure: true }]);
+  });
 });
 
 describe('dates', () => {

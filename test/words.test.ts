@@ -9,29 +9,38 @@ import type { Demo } from '../src/records/own';
 import type { OwnPatient } from '../src/records/own-data';
 import { readGranted } from '../src/permissions';
 import type { Refusal } from '../src/smart/session';
+import { dateWords, valueWords } from '../src/record-words';
+import { canSignInAgain, refusalWords } from '../src/sign-in-words';
 import {
   canTryAgain,
-  dateWords,
   deed,
   gapWords,
   leftOutCount,
   leftOutTitle,
-  refusalWords,
   restWords,
   summary,
   troubleWords,
-  valueWords,
   waitWords,
 } from '../src/words';
 
 const amount = (number: number, unit: string | null = 'mmHg') =>
   ({ is: 'amount', number, unit, sign: null }) as const;
-const left = (earlier: boolean): LeftOut => ({ id: 'x', what: null, why: '', earlier });
+const left = (earlier: boolean): LeftOut => ({
+  id: 'x',
+  what: null,
+  why: '',
+  earlier,
+  from: 'here',
+  date: null,
+  codes: [],
+});
 const shown = (x: Partial<Shown<unknown>> = {}): Shown<unknown> => ({
   items: [],
   leftOut: [],
   rest: { is: 'none' },
   newestKnown: true,
+  latestKnown: true,
+  sorted: true,
   ...x,
 });
 const item = { record: {}, mark: null };
@@ -73,7 +82,7 @@ describe('trouble in plain words', () => {
 });
 
 describe('a sign-in that didn’t happen', () => {
-  const error = (code: string) => refusalWords({ is: 'signInError', code }).text;
+  const error = (code: string) => refusalWords({ is: 'signInError', code, way: 'chart' }).text;
 
   it('R27 explains the known codes in our own words', () => {
     expect(error('access_denied')).toContain('cancelled');
@@ -83,7 +92,7 @@ describe('a sign-in that didn’t happen', () => {
   it('R27 never repeats a code it doesn’t know', () => {
     for (const code of ['call 555-0100', '<b>', 'constructor', '__proto__'])
       expect(error(code), code).toBe(
-        'The record system sent an error this app doesn’t know. Nothing was read.',
+        'The record system sent an error this app doesn’t know. Nothing was read. Go back to the patient’s chart and open the app from there again.',
       );
   });
 
@@ -94,20 +103,46 @@ describe('a sign-in that didn’t happen', () => {
   });
 
   it('has a title and a text for every refusal', () => {
+    const way = null;
     const all: Refusal[] = [
-      { is: 'unknownServer', address: 'x' },
-      { is: 'noLaunchCode' },
-      { is: 'settings', why: 'noAnswer' },
-      { is: 'settings', why: 'noPkce' },
-      { is: 'settings', why: 'noSignIn' },
-      { is: 'notStarted' },
-      { is: 'wrongState' },
-      { is: 'noPass' },
-      { is: 'noPatient' },
-      { is: 'noPermissions' },
-      { is: 'patientNotAllowed' },
+      { is: 'unknownServer', address: 'x', way },
+      { is: 'noLaunchCode', way },
+      { is: 'settings', why: 'noAnswer', way },
+      { is: 'settings', why: 'noPkce', way },
+      { is: 'settings', why: 'noSignIn', way },
+      { is: 'notStarted', way },
+      { is: 'wrongState', way },
+      { is: 'noPass', why: 'failed', way },
+      { is: 'noPatient', way },
+      { is: 'noPermissions', way },
+      { is: 'patientNotAllowed', why: 'missing', way },
+      { is: 'patientNotAllowed', why: 'unusable', way },
+      { is: 'unfinished', way },
+      { is: 'ranOut', way },
     ];
     expect(new Set(all.map((r) => refusalWords(r).title)).size).toBe(all.length);
+  });
+
+  it('R16 names a chart only to somebody who came from one, and offers a new sign-in to the others', () => {
+    const reasons = [
+      { is: 'wrongState' },
+      { is: 'noPass', why: 'failed' },
+      { is: 'noPass', why: 'noAnswer' },
+      { is: 'noPatient' },
+      { is: 'signInError', code: 'access_denied' },
+      { is: 'unfinished' },
+      { is: 'ranOut' },
+    ] as const;
+    for (const r of reasons) {
+      expect(refusalWords({ ...r, way: 'chart' }).text, r.is).toContain('the patient’s chart');
+      expect(refusalWords({ ...r, way: 'alone' }).text, r.is).not.toContain('chart and open');
+      expect(refusalWords({ ...r, way: 'alone' }).text, r.is).toContain('Sign in again');
+      expect(refusalWords({ ...r, way: null }).text, r.is).toContain('If you came from');
+      expect(canSignInAgain({ ...r, way: 'alone' }), r.is).toBe(true);
+      expect(canSignInAgain({ ...r, way: 'chart' }), r.is).toBe(false);
+    }
+    // A new sign-in would end the same way.
+    expect(canSignInAgain({ is: 'settings', why: 'noPkce', way: 'alone' })).toBe(false);
   });
 });
 
@@ -132,7 +167,9 @@ describe('what a panel says about itself', () => {
       '2 results, order not confirmed',
     );
     expect(summary('allergies', { is: 'found', ...shown({ items }) })).toContain('most serious');
-    expect(summary('problems', { is: 'found', ...shown({ items: [item] }) })).toBe('1 problem');
+    expect(summary('problems', { is: 'found', ...shown({ items, sorted: false }) })).toBe(
+      '2 problems',
+    );
   });
 
   it('R26 counts what was left out, and tells “earlier” from “couldn’t be used”', () => {
@@ -197,8 +234,8 @@ describe('values in words', () => {
       valueWords({
         is: 'parts',
         parts: [
-          { name: 'Color', value: { is: 'words', text: 'Clear' } },
-          { name: 'Weight', value: amount(3, null) },
+          { name: 'Color', codes: [], value: { is: 'words', text: 'Clear' } },
+          { name: 'Weight', codes: [], value: amount(3, null) },
         ],
       }).main,
     ).toBe('Color: Clear. Weight: 3 (no unit in the record)'));
@@ -257,7 +294,11 @@ describe('the app’s own records', () => {
     const all = SCOPES.everything.split(' ');
     for (const demo of ['no-medicines', 'no-allergies'] as const)
       expect(all.length - SCOPES[demo].split(' ').length, demo).toBe(1);
-    expect(readGranted(SCOPES['no-medicines']).get('orders')).toEqual({ is: 'only', filters: [] });
+    expect(readGranted(SCOPES['no-medicines']).get('orders')).toEqual({
+      is: 'only',
+      filters: [],
+      unusable: false,
+    });
   });
 
   it('reads the address, and refuses names it doesn’t know', () => {

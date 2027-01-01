@@ -1,8 +1,9 @@
 /** The launch page: reads the address once, takes everything out of it, and decides what this visit is. */
 import { accessTo, readGranted } from './permissions';
 import { onTheList } from './smart/servers';
-import { comeBack, forget, isRefusal, resume, signIn, wasSignedIn } from './smart/session';
-import type { Pass, Refusal } from './smart/session';
+import { comeBack, isRefusal, lastWay, refuse, resume, signIn } from './smart/session';
+import type { Pass, Reason, Refusal, Way } from './smart/session';
+import { hadVisit } from './smart/tab';
 
 export type Start =
   | { readonly is: 'own' }
@@ -10,24 +11,29 @@ export type Start =
   | { readonly is: 'refused'; readonly why: Refusal };
 
 const OWN: Start = { is: 'own' };
-const refused = (why: Refusal): Start => ({ is: 'refused', why });
+const refused = (reason: Reason, way: Way | null): Start => ({
+  is: 'refused',
+  why: refuse(reason, way),
+});
 
-/** The page is on its way to the sign-in. Nothing comes after that. */
-const leaving = () => new Promise<never>(() => undefined);
+/** The page is on its way to the sign-in, or somebody chose something else. Nothing comes after that. */
+const nothingMore = () => new Promise<never>(() => undefined);
 
-const opened = (x: Pass | Refusal): Start => {
-  if (isRefusal(x)) return refused(x);
-  if (accessTo('patient', readGranted(x.scope)).is === 'all') return { is: 'visit', pass: x };
+const opened = (x: Pass | Refusal | 'left'): Start | Promise<never> => {
+  if (x === 'left') return nothingMore();
+  if (isRefusal(x)) return { is: 'refused', why: x };
+  const access = accessTo('patient', readGranted(x.scope));
   // Without this permission the app can’t say whose chart it is.
-  forget();
-  return refused({ is: 'patientNotAllowed' });
+  return access.is === 'none'
+    ? refused({ is: 'patientNotAllowed', why: access.why }, x.way)
+    : { is: 'visit', pass: x };
 };
 
 async function fromChart(address: string, launch: string): Promise<Start> {
   const server = onTheList(address);
-  if (!server) return refused({ is: 'unknownServer', address });
+  if (!server) return refused({ is: 'unknownServer', address }, 'chart');
   const answer = await signIn(server, launch);
-  return answer === 'leaving' ? leaving() : refused(answer);
+  return typeof answer === 'string' ? nothingMore() : { is: 'refused', why: answer };
 }
 
 /** An answer at once when nothing has to be asked, so the app’s own records are there with the first screen. */
@@ -41,20 +47,17 @@ export function begin(): Start | Promise<Start> {
 
   if (typeof iss === 'string' || typeof launch === 'string') {
     // The old visit goes first, whatever comes next. Two patients must never meet in one tab.
-    forget();
-    if (!iss) return refused({ is: 'unknownServer', address: '' });
+    if (!iss) return refused({ is: 'unknownServer', address: '' }, 'chart');
     if (!launch)
       return refused(
         onTheList(iss) ? { is: 'noLaunchCode' } : { is: 'unknownServer', address: iss },
+        'chart',
       );
     return fromChart(iss, launch);
   }
-  if (typeof error === 'string') {
-    forget();
-    return refused({ is: 'signInError', code: error });
-  }
+  if (typeof error === 'string') return refused({ is: 'signInError', code: error }, lastWay());
   if (typeof code === 'string' || typeof state === 'string')
     return comeBack(code ?? '', state ?? '').then(opened);
-  if (wasSignedIn()) return resume().then((x) => (x ? opened(x) : OWN));
+  if (hadVisit()) return resume().then((x) => (x ? opened(x) : OWN));
   return OWN;
 }

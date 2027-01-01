@@ -40,6 +40,11 @@ const observation = (x: object = {}) => ({
   category: [term('observation-category', 'laboratory')],
   ...x,
 });
+/** The patient, or nothing when the record was refused. */
+const person = (raw: unknown) => {
+  const read = checkPatient(raw, who);
+  return typeof read === 'string' ? null : read;
+};
 const first = <T>(x: { records: readonly T[] }) => x.records[0];
 const why = (x: { leftOut: readonly { why: string }[] }) => x.leftOut.map((l) => l.why);
 
@@ -125,28 +130,32 @@ describe('the patient', () => {
       born: '1958-03-14',
       number: '4471',
       died: false,
+      active: true,
+      replaced: false,
+      conditional: false,
     }));
 
   it('R14 refuses another patient than the one who was opened', () => {
-    expect(checkPatient(patient({ id: 'two' }), who)).toBeNull();
-    expect(checkPatient(null, who)).toBeNull();
-    expect(checkPatient({ resourceType: 'OperationOutcome' }, who)).toBeNull();
+    expect(checkPatient(patient({ id: 'two' }), who)).toBe('otherPatient');
+    // Nobody can say whose record this is, so it isn’t called somebody else’s.
+    for (const raw of [null, { resourceType: 'OperationOutcome' }, patient({ birthDate: 1958 })])
+      expect(checkPatient(raw, who)).toBe('unreadable');
   });
 
   it('R8 says what is missing, and never shows another number as the record number', () => {
     const bare = checkPatient({ resourceType: 'Patient', id: 'one' }, who);
     expect(bare).toMatchObject({ name: null, born: null, number: null });
     const only = patient({ identifier: [{ type: term('v2-0203', 'SS'), value: '999' }] });
-    expect(checkPatient(only, who)?.number).toBeNull();
+    expect(person(only)?.number).toBeNull();
   });
 
   it('says that the person died, with or without a date', () => {
-    expect(checkPatient(patient({ deceasedBoolean: true }), who)?.died).toBe(true);
-    expect(checkPatient(patient({ deceasedDateTime: '2021' }), who)?.died).toBe('2021');
+    expect(person(patient({ deceasedBoolean: true }))?.died).toBe(true);
+    expect(person(patient({ deceasedDateTime: '2021' }))?.died).toBe('2021');
   });
 
   it('takes the usual name, a name without a use, or the only text there is', () => {
-    const name = (x: object[]) => checkPatient(patient({ name: x }), who)?.name;
+    const name = (x: object[]) => person(patient({ name: x }))?.name;
     expect(
       name([
         { use: 'old', family: 'A' },
@@ -262,16 +271,17 @@ describe('allergies', () => {
       expect(says({ text }), text).toEqual({ says: 'noneKnown', about: 'all', coded: false });
     for (const text of ['No known allergies to latex', 'Peanut', 'Unknown'])
       expect(says({ text }), text).toBeNull();
+    // A code the app doesn’t know doesn’t turn the sentence into an allergy.
     expect(
       says({ text: 'No known allergies', coding: [{ system: 'local', code: '1' }] }),
-    ).toBeNull();
+    ).toMatchObject({ says: 'noneKnown', coded: false });
   });
 
   it('reads the risk and the reactions, and drops a risk it doesn’t know', () => {
     const reaction = [{ manifestation: [{ text: 'Hives' }, {}] }];
     expect(first(checkAllergies([allergy({ criticality: 'high', reaction })], who))).toMatchObject({
       criticality: 'high',
-      reactions: ['Hives'],
+      reactions: [{ what: ['Hives'], severity: null }],
     });
     expect(first(checkAllergies([allergy({ criticality: 'huge' })], who))?.criticality).toBeNull();
   });

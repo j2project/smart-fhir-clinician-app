@@ -31,7 +31,8 @@ describe('what the server allowed', () => {
   });
 
   it('R5 takes a missing permission as “none”, for each panel', () => {
-    for (const { part } of ASKED) expect(access('launch', part), part).toEqual({ is: 'none' });
+    for (const { part } of ASKED)
+      expect(access('launch', part), part).toEqual({ is: 'none', why: 'missing' });
   });
 
   it('R5 needs the right letter: “s” to search, “r” to read the patient', () => {

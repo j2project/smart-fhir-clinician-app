@@ -22,6 +22,12 @@ test('the public build knows nothing about the stand-in server', () => {
   expect(files.filter((f) => f.name.endsWith('.map'))).toEqual([]);
 });
 
+test('R23 the public build writes nothing of the sign-in to the console', () => {
+  for (const f of text) {
+    expect(f.text, f.name).not.toMatch(/console\.(debug|log|info|dir|table)/);
+  }
+});
+
 test('R20 the content policy names the server from the list, and only that one', () => {
   const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(page)?.[1] ?? '';
   const rule = (name: string) =>

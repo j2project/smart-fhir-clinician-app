@@ -27,13 +27,15 @@ describe('the parts keep to what they may use', () => {
       'src/records/check.ts',
       'src/records/reader.ts',
       'src/records/shapes.ts',
+      'src/records/values.ts',
       'src/smart/session.ts',
+      'src/smart/tab.ts',
     ]));
 
   it('the rules know nothing about React, and the screens never call the network', () => {
     for (const f of files) {
       if (
-        /^src\/(records|smart)\/|^src\/(domain|together|permissions|words|dates|text|links)\.ts/.test(
+        /^src\/(records|smart)\/|^src\/(domain|counts|together|permissions|dates|text|links|(record-|sign-in-)?words)\.ts/.test(
           f.name,
         )
       )

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { moment } from '../dates';
 import { PANELS } from '../domain';
 import type { PanelKey } from '../domain';
@@ -6,8 +7,9 @@ import { accessTo } from '../permissions';
 import { emptyChart, readAgain, readChart, saidSignedOut } from '../records/chart';
 import type { Source } from '../records/source';
 import type { Way } from '../smart/session';
-import { Button, Heading, Skeleton, useAnnounce, useKeepFocus, useWide } from '../system';
-import { NOUNS, canTryAgain, gapWords, troubleWords, waitWords, wayBack } from '../words';
+import { Button, Heading, Note, Skeleton, useAnnounce, useKeepFocus, useWide } from '../system';
+import { NOUNS, canTryAgain, gapWords, patientWarnings, troubleWords, waitWords } from '../words';
+import { wayBack } from '../sign-in-words';
 import { AskedAllowed } from './AskedAllowed';
 import { Banner } from './Banner';
 import { AllergyList, MeasureList, OrderList, ProblemList } from './Lists';
@@ -71,6 +73,7 @@ function RanOut({
 }
 
 export function ChartScreen({
+  bar,
   source,
   scope,
   way,
@@ -79,6 +82,8 @@ export function ChartScreen({
   onSignIn,
   onOwn,
 }: {
+  /** What stands above the chart. Only a warning about the patient’s record comes before it. */
+  bar?: ReactNode;
   source: Source;
   scope: string;
   way: Way;
@@ -97,8 +102,14 @@ export function ChartScreen({
     area = useRef<HTMLDivElement>(null);
   useKeepFocus(area);
 
-  const ready = patient.is === 'read' && PANELS.every((k) => panels[k].is !== 'reading'),
-    heard = ready ? `The chart is here. ${gapWords(panels)}` : '';
+  const warnings = patient.is === 'read' ? patientWarnings(patient.who) : [],
+    ready = patient.is === 'read' && PANELS.every((k) => panels[k].is !== 'reading');
+  // A chart that didn’t come is news too. Without this, the last thing heard would be “Reading”.
+  const heard = ready
+    ? ['The chart is here.', ...warnings, gapWords(panels)].join(' ')
+    : patient.is === 'failed'
+      ? `${troubleWords(patient.trouble).title}. No record is shown.`
+      : '';
   useEffect(() => {
     if (heard) announce(heard);
   }, [heard, announce]);
@@ -111,14 +122,17 @@ export function ChartScreen({
 
   if (patient.is === 'reading')
     return (
-      <section className="j-card">
-        <h1 className="vh">Opening the chart</h1>
-        <Skeleton label={waitWords(patient.wait, 'who the patient is')} />
-      </section>
+      <div className="stack">
+        {bar}
+        <section className="j-card">
+          <h1 className="vh">Opening the chart</h1>
+          <Skeleton label={waitWords(patient.wait, 'who the patient is')} />
+        </section>
+      </div>
     );
   if (patient.is === 'failed') {
     const { title, text } = troubleWords(patient.trouble);
-    return (
+    const page = (
       <Page
         icon="missing"
         tone="check"
@@ -163,6 +177,12 @@ export function ChartScreen({
         <p className="muted">Without the patient’s name, no record is shown.</p>
       </Page>
     );
+    return (
+      <div className="stack">
+        {bar}
+        {page}
+      </div>
+    );
   }
 
   const ledger = (
@@ -177,25 +197,27 @@ export function ChartScreen({
   });
   return (
     <div className="stack" ref={area}>
+      {warnings.length > 0 && <Note tone="stopped">{warnings.join(' ')}</Note>}
+      {bar}
       <Banner who={patient.who} from={from} readAt={readAt} over={over} />
       {ranOut}
       <div className="chart">
         {!wide && ledger}
         <div className="panels">
-          <PanelCard {...common('allergies')}>{(items) => <AllergyList items={items} />}</PanelCard>
-          <PanelCard {...common('problems')}>{(items) => <ProblemList items={items} />}</PanelCard>
+          <PanelCard {...common('allergies')}>
+            {({ items }) => <AllergyList items={items} />}
+          </PanelCard>
+          <PanelCard {...common('problems')}>
+            {({ items }) => <ProblemList items={items} />}
+          </PanelCard>
           <PanelCard {...common('orders')} note="What was ordered, not what the patient takes.">
-            {(items) => <OrderList items={items} />}
+            {({ items }) => <OrderList items={items} />}
           </PanelCard>
           <PanelCard {...common('vitals')}>
-            {(items, newestKnown) => (
-              <MeasureList items={items} newestKnown={newestKnown} what={NOUNS.vitals.many} />
-            )}
+            {(shown) => <MeasureList shown={shown} what={NOUNS.vitals.many} />}
           </PanelCard>
           <PanelCard {...common('results')}>
-            {(items, newestKnown) => (
-              <MeasureList items={items} newestKnown={newestKnown} what={NOUNS.results.many} />
-            )}
+            {(shown) => <MeasureList shown={shown} what={NOUNS.results.many} />}
           </PanelCard>
         </div>
         {wide && ledger}

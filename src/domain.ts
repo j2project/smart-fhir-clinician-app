@@ -1,7 +1,8 @@
 /**
- * The rules of the chart: what counts in a panel, what is left out and why, and what a gap is called.
+ * The app’s own records, the panels they end up in, and their order. src/counts.ts says which of them count.
  * No React and no network. Everything is handed in, so the rules can be read and tested alone.
  */
+import type { Verdict } from './counts';
 import { span } from './dates';
 import type { Span } from './dates';
 
@@ -16,48 +17,65 @@ export interface Code {
   readonly code: string;
 }
 
-interface Entry {
-  readonly id: string;
-  /** Null when the record doesn’t name the thing. */
-  readonly name: string | null;
-  readonly codes: readonly Code[];
-  readonly date: string | null;
-  /** The date the server sorts by, when it isn’t the one that is shown. */
-  readonly written?: string | null;
-}
-
-/** Null means the record doesn’t say, or says it in a code this app doesn’t know. */
-interface Stated {
-  readonly clinical: string | null;
-  readonly verification: string | null;
-}
-
 /** The day something began, or only the day somebody wrote it down. They can be years apart. */
 export interface Dated {
   readonly date: string | null;
   readonly dated: 'start' | 'recorded';
 }
 
-export type Problem = Entry & Stated & Dated;
+interface Entry {
+  readonly id: string;
+  /** Null when the record doesn’t name the thing. */
+  readonly name: string | null;
+  readonly codes: readonly Code[];
+  readonly date: string | null;
+  /** Only where a record can mean two kinds of date. */
+  readonly dated?: Dated['dated'];
+  /** The date the server sorts by, when it isn’t the one that is shown. */
+  readonly written?: string | null;
+  /** What else one record holds, such as a pulse beside a blood pressure. */
+  readonly others?: readonly Part[];
+}
 
-export type Kind = 'all' | 'medication' | 'food' | 'environment';
+/** Null means the record doesn’t say, or says it in a code this app doesn’t know. */
+export interface Stated {
+  readonly clinical: string | null;
+  readonly verification: string | null;
+}
+
+/** True for “no known problems” and the like, which takes the place of a record and names nothing. */
+interface Spoken {
+  readonly sentence: boolean;
+}
+
+export type Problem = Entry & Stated & Dated & Spoken;
+
+export type About = 'all' | 'medication' | 'food' | 'environment' | 'insects' | 'animals' | 'latex';
 
 /** “No known allergies” is a finding. “Nobody asked” is a gap. */
 export interface Statement {
   readonly says: 'noneKnown' | 'notAsked' | 'noInformation';
-  readonly about: Kind;
-  /** False when it only stands there in words. */
+  readonly about: About;
+  /** False when the app has it only from the words. */
   readonly coded: boolean;
 }
 
-export interface Allergy extends Entry, Stated, Dated {
-  readonly criticality: 'high' | 'low' | 'unable-to-assess' | null;
-  readonly reactions: readonly string[];
-  readonly kinds: readonly string[];
-  readonly statement: Statement | null;
+export interface Reaction {
+  readonly what: readonly string[];
+  /** As the record has it. “Unclear” is a code FHIR doesn’t know. */
+  readonly severity: 'mild' | 'moderate' | 'severe' | 'unclear' | null;
 }
 
-export interface Order extends Entry {
+export type Allergy = Entry &
+  Stated &
+  Dated & {
+    readonly criticality: 'high' | 'low' | 'unable-to-assess' | null;
+    readonly reactions: readonly Reaction[];
+    readonly kinds: readonly string[];
+    readonly statement: Statement | null;
+  };
+
+export interface Order extends Entry, Spoken {
   readonly status: string;
   readonly intent: string;
   /** An order can say “don’t give this”. */
@@ -75,19 +93,25 @@ export interface Words {
   readonly is: 'words';
   readonly text: string;
 }
+export interface Part {
+  readonly name: string | null;
+  readonly codes: readonly Code[];
+  readonly value: Amount | Words;
+}
 export type Value =
   | Amount
   | Words
   | { readonly is: 'pressure'; readonly systolic: Amount | null; readonly diastolic: Amount | null }
-  | {
-      readonly is: 'parts';
-      readonly parts: readonly { readonly name: string; readonly value: Amount | Words }[];
-    };
+  | { readonly is: 'parts'; readonly parts: readonly Part[] };
 
 export interface Measure extends Entry {
   readonly status: string;
   readonly categories: readonly string[];
   readonly value: Value | null;
+  /** Parts that stand beside the value, in the same record. */
+  readonly others: readonly Part[];
+  /** How many parts have no value this app can read. */
+  readonly unread: number;
   /** The normal range the record gives, word for word. The app never judges a number itself. */
   readonly range: string | null;
 }
@@ -107,6 +131,12 @@ export interface Patient {
   readonly number: string | null;
   /** A date, or true when the record only says that the person died. */
   readonly died: string | boolean;
+  /** False only when the record says that it isn’t in use. */
+  readonly active: boolean;
+  /** Another record took its place, for example after two were merged. */
+  readonly replaced: boolean;
+  /** It carries a condition this app doesn’t know. */
+  readonly conditional: boolean;
 }
 
 /* ---------- What can go wrong while reading ---------- */
@@ -140,6 +170,12 @@ export interface LeftOut {
   readonly why: string;
   /** True for a record that was right once, such as a resolved problem. */
   readonly earlier: boolean;
+  /** “Unread” had a wrong shape, so nothing in it counts. Nothing is said about a record of somebody else. */
+  readonly from: 'here' | 'unread' | 'other';
+  readonly date: string | null;
+  readonly dated?: Dated['dated'] | undefined;
+  /** What it was about, also in its parts. Empty when nobody can tell. */
+  readonly codes: readonly Code[];
 }
 
 export interface Item<T> {
@@ -152,14 +188,21 @@ export interface Shown<T> {
   readonly items: readonly Item<T>[];
   readonly leftOut: readonly LeftOut[];
   readonly rest: Rest;
-  /** False when newer records could be among the ones that weren’t read. Then nothing may be called “latest”. */
+  /** False when newer records could be among the ones that weren’t read. */
   readonly newestKnown: boolean;
+  /** False when newer records could be anywhere the app didn’t look. Then nothing may be called “latest”. */
+  readonly latestKnown: boolean;
+  /** True when every record on the list has what the list is sorted by. */
+  readonly sorted: boolean;
 }
+
+/** “Unusable” is a permission with a limit that this app can’t repeat in a search. */
+export type Gap = 'missing' | 'unusable';
 
 export type Access =
   | { readonly is: 'all' }
   | { readonly is: 'part'; readonly limits: readonly string[] }
-  | { readonly is: 'none' };
+  | { readonly is: 'none'; readonly why: Gap };
 
 export interface Wait {
   readonly seconds: number;
@@ -172,7 +215,7 @@ export type Panel<T> =
   | ({ readonly is: 'found' } & Shown<T>)
   | { readonly is: 'nothing' }
   | ({ readonly is: 'part'; readonly limits: readonly string[] } & Shown<T>)
-  | { readonly is: 'notAllowed'; readonly why: 'missing' | 'refused' }
+  | { readonly is: 'notAllowed'; readonly why: Gap | 'refused' }
   | ({ readonly is: 'leftOut' } & Shown<T>)
   | { readonly is: 'failed'; readonly trouble: Trouble };
 
@@ -184,81 +227,6 @@ export interface Read<T> {
   readonly leftOut: readonly LeftOut[];
   readonly rest: Rest;
 }
-
-/* ---------- What counts (specification, section 5) ---------- */
-
-export type Verdict =
-  | { readonly is: 'shown'; readonly mark: string | null }
-  | { readonly is: 'out'; readonly why: string; readonly earlier: boolean };
-
-const shown = (mark: string | null = null): Verdict => ({ is: 'shown', mark });
-const out = (why: string): Verdict => ({ is: 'out', why, earlier: false });
-const earlier = (why: string): Verdict => ({ is: 'out', why, earlier: true });
-
-const MISTAKE = 'Entered in error';
-
-function stated(r: Stated): Verdict {
-  if (r.verification === 'entered-in-error') return out(MISTAKE);
-  if (r.verification === 'refuted') return out('Somebody checked it and ruled it out');
-  if (r.clinical === 'inactive') return earlier('Not active any more');
-  if (r.clinical === 'remission') return earlier('In remission');
-  if (r.clinical === 'resolved') return earlier('Resolved');
-  // Hiding it would be worse than showing it with a question mark.
-  if (r.clinical === null) return shown('Not clear if it’s current');
-  const unsure =
-    r.verification !== null &&
-    ['unconfirmed', 'provisional', 'differential'].includes(r.verification);
-  return shown(
-    unsure
-      ? 'Not confirmed'
-      : r.clinical === 'recurrence' || r.clinical === 'relapse'
-        ? 'Came back'
-        : null,
-  );
-}
-
-function ordered(r: Order): Verdict {
-  if (r.status === 'entered-in-error') return out(MISTAKE);
-  if (r.status === 'draft' || r.intent === 'draft') return out('Only a draft');
-  if (r.intent === 'proposal') return out('Only a proposal');
-  if (r.intent === 'plan') return out('Only a plan');
-  if (r.intent === 'option') return out('One of several options, not an order');
-  if (r.status === 'stopped') return earlier('Stopped');
-  if (r.status === 'completed') return earlier('Completed');
-  if (r.status === 'cancelled') return earlier('Cancelled');
-  if (r.status !== 'active' && r.status !== 'on-hold') return out('It’s not clear if it’s current');
-  if (r.forbids) return out('It says not to give this medicine');
-  return shown(r.status === 'on-hold' ? 'On hold' : null);
-}
-
-const measured =
-  (category: 'vital-signs' | 'laboratory') =>
-  (r: Measure): Verdict => {
-    if (r.status === 'entered-in-error') return out(MISTAKE);
-    if (r.status === 'cancelled') return out('Cancelled');
-    if (r.status === 'registered') return out('Not measured yet');
-    if (!['final', 'amended', 'corrected', 'preliminary'].includes(r.status))
-      return out('It’s not clear if it’s final');
-    // A server may ignore what was asked for. What wasn’t allowed must not slip in that way.
-    if (!r.categories.includes(category))
-      return out(`It isn’t marked as a ${category === 'laboratory' ? 'lab result' : 'vital sign'}`);
-    if (r.value === null) return out('It has no value this app can read');
-    return shown(
-      r.status === 'preliminary'
-        ? 'Not final'
-        : r.status === 'corrected' || r.status === 'amended'
-          ? 'Corrected'
-          : null,
-    );
-  };
-
-export const RULES: { readonly [K in PanelKey]: (r: Records[K]) => Verdict } = {
-  allergies: stated,
-  problems: stated,
-  orders: ordered,
-  vitals: measured('vital-signs'),
-  results: measured('laboratory'),
-};
 
 /* ---------- Order ---------- */
 
@@ -293,37 +261,70 @@ export const mostSeriousFirst = (a: Allergy, b: Allergy) =>
   (a.criticality ? RISK[a.criticality] : 2) - (b.criticality ? RISK[b.criticality] : 2) ||
   newestFirst(a, b);
 
+export interface Sorting<T> {
+  readonly compare: (a: T, b: T) => number;
+  /** Whether the record has what the list is sorted by. Null for one that stands outside the list. */
+  readonly has: (r: T) => boolean | null;
+}
+export const BY_DATE: Sorting<{ readonly date: string | null }> = {
+  compare: newestFirst,
+  has: (r) => span(r.date) !== null,
+};
+export const BY_RISK: Sorting<Allergy> = {
+  compare: mostSeriousFirst,
+  has: (r) => (r.statement ? null : r.criticality === 'high' || r.criticality === 'low'),
+};
+
 /* ---------- From records to a panel ---------- */
 
 export function toPanel<T extends Entry>(
   read: Read<T>,
   access: Access,
   rule: (r: T) => Verdict,
-  compare: (a: T, b: T) => number = newestFirst,
+  { compare, has }: Sorting<T> = BY_DATE,
 ): Panel<T> {
-  if (access.is === 'none') return { is: 'notAllowed', why: 'missing' };
+  if (access.is === 'none') return { is: 'notAllowed', why: access.why };
   const items: Item<T>[] = [],
     leftOut: LeftOut[] = [...read.leftOut];
   for (const record of read.records) {
-    const v = rule(record);
+    const v = rule(record),
+      { id, name, date, dated, others = [] } = record;
     if (v.is === 'shown') items.push({ record, mark: v.mark });
-    else leftOut.push({ id: record.id, what: record.name, why: v.why, earlier: v.earlier });
+    else {
+      const codes = [...record.codes, ...others.flatMap((p) => p.codes)];
+      leftOut.push({
+        id,
+        what: name,
+        why: v.why,
+        earlier: v.earlier,
+        from: 'here',
+        date,
+        dated,
+        codes,
+      });
+    }
   }
   items.sort((a, b) => compare(a.record, b.record));
+  const { rest } = read,
+    listed = items.map((x) => has(x.record)).filter((x) => x !== null),
+    newestKnown =
+      rest.is === 'none' ||
+      cameNewestFirst(read.records.map((r) => (r.written === undefined ? r.date : r.written))),
+    warned = rest.is === 'cut' && rest.trouble.is === 'warned';
   const all: Shown<T> = {
     items,
     leftOut,
-    rest: read.rest,
-    newestKnown:
-      read.rest.is === 'none' ||
-      cameNewestFirst(read.records.map((r) => (r.written === undefined ? r.date : r.written))),
+    rest,
+    newestKnown,
+    latestKnown: newestKnown && !warned && access.is === 'all',
+    sorted: listed.length > 1 && listed.every(Boolean),
   };
   if (access.is === 'part') return { is: 'part', limits: access.limits, ...all };
   if (items.length > 0) return { is: 'found', ...all };
   if (leftOut.length > 0) return { is: 'leftOut', ...all };
   // Nothing came, and still there was a sign of more. That isn’t “nothing on file”.
-  if (read.rest.is === 'cut') return { is: 'failed', trouble: read.rest.trouble };
-  if (read.rest.is === 'more') return { is: 'failed', trouble: { is: 'unreadable' } };
+  if (rest.is === 'cut') return { is: 'failed', trouble: rest.trouble };
+  if (rest.is === 'more') return { is: 'failed', trouble: { is: 'unreadable' } };
   return { is: 'nothing' };
 }
 

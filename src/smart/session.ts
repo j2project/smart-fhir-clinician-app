@@ -4,14 +4,16 @@
  */
 import * as z from 'zod/mini';
 import { askFor } from '../permissions';
+import type { Gap } from '../domain';
 import { serverById } from './servers';
 import type { RecordServer } from './servers';
+import { dropLate, hadVisit, keep, leaveNote, marker, note, thisRound } from './tab';
+import type { Marker, Way } from './tab';
+
+export type { Way } from './tab';
 
 /** Loaded when somebody signs in. A visitor who stays with the app’s own records never needs it. */
 const smart = () => import('fhirclient/browser');
-
-/** Opened from a patient’s chart, or opened by itself. */
-export type Way = 'chart' | 'alone';
 
 export interface Pass {
   readonly server: RecordServer;
@@ -23,57 +25,58 @@ export interface Pass {
   readonly token: string;
 }
 
-export type Refusal =
+export type Reason =
   | { readonly is: 'unknownServer'; readonly address: string }
   | { readonly is: 'noLaunchCode' }
   | { readonly is: 'settings'; readonly why: 'noAnswer' | 'noPkce' | 'noSignIn' }
   | { readonly is: 'notStarted' }
   | { readonly is: 'signInError'; readonly code: string }
   | { readonly is: 'wrongState' }
-  | { readonly is: 'noPass' }
+  | { readonly is: 'noPass'; readonly why: 'noAnswer' | 'failed' }
   | { readonly is: 'noPatient' }
   | { readonly is: 'noPermissions' }
-  | { readonly is: 'patientNotAllowed' }
-  | { readonly is: 'ranOut'; readonly way: Way };
+  | { readonly is: 'patientNotAllowed'; readonly why: Gap }
+  /** The page was loaded again, or left, before a chart was there. */
+  | { readonly is: 'unfinished' }
+  | { readonly is: 'ranOut' };
+/** The way in decides the way back. Null when this tab doesn’t know it. */
+export type Refusal = Reason & { readonly way: Way | null };
 
 export const isRefusal = (x: Pass | Refusal): x is Refusal => 'is' in x;
 
-/* ---------- What this tab remembers ---------- */
+/** Ends the visit. The tab remembers that there was one, so a reload never turns into the demo by itself. */
+export function refuse(reason: Reason, way: Way | null): Refusal {
+  leaveNote({ over: reason.is === 'ranOut' ? 'ranOut' : 'unfinished', way });
+  return { ...reason, way };
+}
 
-const MARKER = 'smart-fhir-clinician-app';
-const Marker = z.object({
-  state: z.string(),
-  server: z.string(),
-  way: z.enum(['chart', 'alone']),
-  /** True until the answer comes back. A “state” counts once. */
-  waiting: z.boolean(),
-});
-type Marker = z.infer<typeof Marker>;
+/** The way into the visit this tab has or had. */
+export const lastWay = (): Way | null => marker()?.way ?? note()?.way ?? null;
 
-function remembered(key: string): unknown {
+/* ---------- Waiting, but not for ever ---------- */
+
+/** For each step of the sign-in. */
+const MOST_SECONDS = 10;
+class TooLate extends Error {}
+
+async function inTime<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => {
+    timer = setTimeout(() => no(new TooLate()), MOST_SECONDS * 1000);
+  });
   try {
-    return JSON.parse(sessionStorage.getItem(key) ?? 'null');
-  } catch {
-    // Damaged or blocked storage counts as empty. The person signs in again.
-    return null;
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-function marker(): Marker | null {
-  const read = Marker.safeParse(remembered(MARKER));
-  return read.success ? read.data : null;
-}
-
-/** Takes the pass and everything around it out of this tab. */
-export function forget(): void {
-  const states = [marker()?.state, remembered('SMART_KEY')];
-  try {
-    // The last two names are the package’s own.
-    for (const key of [...states, MARKER, 'SMART_KEY', 'smart-auth-target'])
-      if (typeof key === 'string') sessionStorage.removeItem(key);
-  } catch {
-    // Blocked storage holds nothing to take out.
-  }
+/** The package can’t be stopped half way. What it writes after the visit is over goes out again. */
+function tidy(work: Promise<unknown>, round: number, state: string) {
+  const look = () => {
+    if (thisRound() !== round) dropLate(state);
+  };
+  work.then(look, look);
 }
 
 /* ---------- Going to the sign-in ---------- */
@@ -87,16 +90,23 @@ const Settings = z.object({
 const isAt = (address: string | undefined, origin: string) =>
   address !== undefined && URL.canParse(address) && new URL(address).origin === origin;
 
+interface SignInPage {
+  readonly address: string;
+  readonly tokenAddress: string;
+}
+
 /** Without an address for the sign-in the package would go on without one. So the settings are read here first. */
-async function signInPage(server: RecordServer): Promise<{ address: string } | Refusal> {
+async function signInPage(server: RecordServer): Promise<SignInPage | Reason> {
   let answer: unknown;
   try {
-    const response = await fetch(`${server.base}/.well-known/smart-configuration`, {
-      credentials: 'omit',
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!response.ok) return { is: 'settings', why: 'noAnswer' };
-    answer = await response.json();
+    const ask = async (): Promise<unknown> => {
+      const response = await fetch(`${server.base}/.well-known/smart-configuration`, {
+        credentials: 'omit',
+      });
+      if (!response.ok) throw new Error('no settings');
+      return response.json();
+    };
+    answer = await inTime(ask());
   } catch {
     return { is: 'settings', why: 'noAnswer' };
   }
@@ -104,13 +114,13 @@ async function signInPage(server: RecordServer): Promise<{ address: string } | R
   if (!read.success) return { is: 'settings', why: 'noSignIn' };
   const {
     authorization_endpoint: address,
-    token_endpoint,
+    token_endpoint: tokenAddress,
     code_challenge_methods_supported,
   } = read.data;
-  if (!address || !isAt(address, server.origin) || !isAt(token_endpoint, server.origin))
+  if (!address || !tokenAddress || ![address, tokenAddress].every((x) => isAt(x, server.origin)))
     return { is: 'settings', why: 'noSignIn' };
   if (!code_challenge_methods_supported?.includes('S256')) return { is: 'settings', why: 'noPkce' };
-  return { address };
+  return { address, tokenAddress };
 }
 
 const bare = (address: string) => new URL(address).origin + new URL(address).pathname;
@@ -124,43 +134,63 @@ function newState(): string {
     .replaceAll('=', '');
 }
 
-/** Sends the person to the sign-in page. It only gives an answer when that didn’t happen. */
+const Prepared = z.object({ tokenUri: z.string() });
+
+/** The address of the sign-in, ready to go to. */
+async function prepare(
+  server: RecordServer,
+  launch: string | null,
+  scope: string,
+  state: string,
+  page: SignInPage,
+): Promise<string> {
+  const { authorize } = await smart(),
+    address = await authorize({
+      iss: server.base,
+      ...(launch === null ? {} : { launch }),
+      clientId: server.clientId,
+      scope,
+      redirectUri: location.origin + location.pathname,
+      pkceMode: 'required',
+      stateKey: state,
+      completeInTarget: true,
+      noRedirect: true,
+    });
+  // The package reads the settings a second time. Both addresses have to be the ones that were checked.
+  const held = Prepared.safeParse(JSON.parse(sessionStorage.getItem(state) ?? 'null'));
+  if (typeof address !== 'string' || bare(address) !== bare(page.address))
+    throw new Error('another address');
+  if (!held.success || held.data.tokenUri !== page.tokenAddress)
+    throw new Error('another address for the pass');
+  const to = new URL(address);
+  if (to.searchParams.get('state') !== state || !to.searchParams.has('code_challenge'))
+    throw new Error('no state or no challenge');
+  return to.href;
+}
+
+/** Sends the person to the sign-in page. “Left” means that somebody chose something else in the meantime. */
 export async function signIn(
   server: RecordServer,
   launch: string | null,
   go: (address: string) => void = (address) => location.assign(address),
-): Promise<Refusal | 'leaving'> {
-  forget();
-  const page = await signInPage(server);
-  if (!('address' in page)) return page;
-  const state = newState(),
-    way: Way = launch === null ? 'alone' : 'chart';
+): Promise<Refusal | 'leaving' | 'left'> {
+  const way: Way = launch === null ? 'alone' : 'chart';
+  leaveNote({ over: 'unfinished', way });
+  const round = thisRound(),
+    page = await signInPage(server);
+  if (thisRound() !== round) return 'left';
+  if ('is' in page) return refuse(page, way);
+  const state = newState();
   try {
-    const { authorize } = await smart(),
-      address = await authorize({
-        iss: server.base,
-        ...(launch === null ? {} : { launch }),
-        clientId: server.clientId,
-        scope: askFor(way),
-        redirectUri: location.origin + location.pathname,
-        pkceMode: 'required',
-        stateKey: state,
-        completeInTarget: true,
-        noRedirect: true,
-      });
-    // The package reads the settings a second time. This is the address that was checked, or nobody goes there.
-    if (typeof address !== 'string' || bare(address) !== bare(page.address))
-      throw new Error('another address');
-    const to = new URL(address);
-    if (to.searchParams.get('state') !== state || !to.searchParams.has('code_challenge'))
-      throw new Error('no state or no challenge');
-    const mark: Marker = { state, server: server.id, way, waiting: true };
-    sessionStorage.setItem(MARKER, JSON.stringify(mark));
-    go(to.href);
+    const work = prepare(server, launch, askFor(way), state, page);
+    tidy(work, round, state);
+    const to = await inTime(work);
+    if (thisRound() !== round) return 'left';
+    keep({ state, server: server.id, way, waiting: true });
+    go(to);
     return 'leaving';
   } catch {
-    forget();
-    return { is: 'notStarted' };
+    return thisRound() === round ? refuse({ is: 'notStarted' }, way) : 'left';
   }
 }
 
@@ -176,10 +206,11 @@ interface Held {
 
 const Token = z.object({ access_token: z.string().check(z.minLength(1)) });
 
-function toPass(held: Held, mark: Marker): Pass | Refusal {
+function toPass(held: Held, mark: Marker): Pass | Reason {
   const server = serverById(mark.server),
     token = Token.safeParse(held.tokenResponse);
-  if (!server || !token.success || held.expiresAt === undefined) return { is: 'noPass' };
+  if (!server || !token.success || held.expiresAt === undefined)
+    return { is: 'noPass', why: 'failed' };
   const patient = z.object({ patient: Id }).safeParse(held.tokenResponse);
   if (!patient.success) return { is: 'noPatient' };
   // SMART requires the server to say what it allowed. Without that, nothing may be read.
@@ -195,53 +226,50 @@ function toPass(held: Held, mark: Marker): Pass | Refusal {
   };
 }
 
-function kept(pass: Pass | Refusal): Pass | Refusal {
-  if (isRefusal(pass)) forget();
-  return pass;
-}
-
 /** Trades the code for a pass, but only for the sign-in that this tab began. */
-export async function comeBack(code: string, state: string): Promise<Pass | Refusal> {
+export async function comeBack(code: string, state: string): Promise<Pass | Refusal | 'left'> {
   const mark = marker();
-  if (!mark?.waiting || !code || mark.state !== state) {
-    forget();
-    return { is: 'wrongState' };
-  }
+  if (!mark?.waiting || !code || mark.state !== state)
+    return refuse({ is: 'wrongState' }, lastWay());
+  const round = thisRound();
   try {
-    sessionStorage.setItem(MARKER, JSON.stringify({ ...mark, waiting: false } satisfies Marker));
-    const { ready } = await smart();
-    // The package puts the code into its request as it is, so it has to be encoded here.
-    const client = await ready({ code: encodeURIComponent(code), stateKey: state });
-    return kept(toPass(client.state, mark));
-  } catch {
+    keep({ ...mark, waiting: false });
+    const trade = async () => {
+      const { ready } = await smart();
+      // The package puts the code into its request as it is, so it has to be encoded here.
+      return ready({ code: encodeURIComponent(code), stateKey: state });
+    };
+    const work = trade();
+    tidy(work, round, state);
+    const pass = toPass((await inTime(work)).state, mark);
+    if (thisRound() !== round) return 'left';
+    return 'is' in pass ? refuse(pass, mark.way) : pass;
+  } catch (e) {
+    if (thisRound() !== round) return 'left';
     // The reason is text from outside. It stays out of the page.
-    return kept({ is: 'noPass' });
+    return refuse({ is: 'noPass', why: e instanceof TooLate ? 'noAnswer' : 'failed' }, mark.way);
   }
 }
 
-/** After a reload. Null means that nobody is signed in here. */
-export async function resume(now = Date.now()): Promise<Pass | Refusal | null> {
-  const mark = marker();
-  if (!mark) return null;
-  if (mark.waiting) {
-    // Somebody went back before the sign-in was finished.
-    forget();
-    return null;
-  }
+/** After a reload. Null only when nobody tried to sign in here since somebody chose the app’s own records. */
+export async function resume(now = Date.now()): Promise<Pass | Refusal | 'left' | null> {
+  if (!hadVisit()) return null;
+  const mark = marker(),
+    before = note();
+  if (before) return { is: before.over, way: before.way };
+  // Somebody went back before the sign-in was finished, or what was kept is damaged.
+  if (!mark || mark.waiting) return refuse({ is: 'unfinished' }, mark?.way ?? null);
+  const round = thisRound();
   try {
     const { ready } = await smart(),
-      client = await ready({ stateKey: mark.state }),
-      pass = toPass(client.state, mark);
-    if (isRefusal(pass)) {
-      forget();
-      return null;
-    }
-    return pass.endsAt > now ? pass : kept({ is: 'ranOut', way: mark.way });
+      pass = toPass((await ready({ stateKey: mark.state })).state, mark);
+    if (thisRound() !== round) return 'left';
+    if ('is' in pass) return refuse({ is: 'unfinished' }, mark.way);
+    return pass.endsAt > now ? pass : refuse({ is: 'ranOut' }, mark.way);
   } catch {
-    forget();
-    return null;
+    return thisRound() === round ? refuse({ is: 'unfinished' }, mark.way) : 'left';
   }
 }
 
-/** Whether there is something to resume. It’s asked before the first screen, so it can’t wait. */
-export const wasSignedIn = () => marker() !== null;
+/** A pass that ran out opens nothing any more, so this tab doesn’t keep it. */
+export const endVisit = (way: Way) => leaveNote({ over: 'ranOut', way });

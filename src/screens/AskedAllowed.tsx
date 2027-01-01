@@ -42,15 +42,19 @@ function did(a: Answer, chart: Chart): string {
 /** One answer for the headline, the drawing and the word. A server can also say no later, when the app asks for the records. */
 const answers = (granted: Granted, panels: Panels) =>
   ASKED.map((a) => {
-    const refused = a.part !== 'patient' && panels[a.part].is === 'notAllowed';
-    return { ...a, is: refused ? ('none' as const) : accessTo(a.part, granted).is };
+    const refused = a.part !== 'patient' && panels[a.part].is === 'notAllowed',
+      access = accessTo(a.part, granted),
+      unusable = access.is === 'none' && access.why === 'unusable';
+    return { ...a, is: refused ? ('none' as const) : access.is, unusable };
   });
 type Answer = ReturnType<typeof answers>[number];
 
 /** The names of everything that didn’t come back in full. */
 const gaps = (all: readonly Answer[]) =>
-  all.flatMap(({ is, shows }) =>
-    is === 'all' ? [] : [`${shows}: ${is === 'part' ? 'only a part' : 'not allowed'}`],
+  all.flatMap(({ is, shows, unusable }) =>
+    is === 'all'
+      ? []
+      : [`${shows}: ${is === 'part' ? 'only a part' : unusable ? 'not usable' : 'not allowed'}`],
   );
 
 function Table({ chart, all }: { chart: Chart; all: readonly Answer[] }) {
@@ -78,7 +82,7 @@ function Table({ chart, all }: { chart: Chart; all: readonly Answer[] }) {
                   <span className="ledger__answer">
                     <span className="ledger__word">
                       <Icon name={answer.icon} size="s" />
-                      {answer.word}
+                      {a.unusable ? 'Not usable' : answer.word}
                     </span>
                     <span className="small muted">{did(a, chart)}</span>
                   </span>

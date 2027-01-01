@@ -62,7 +62,12 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), contentPolicy(address || PRACTICE_ORIGIN)],
     define: { __STAND_IN__: JSON.stringify(address) },
     // The build with the stand-in never lands in the folder that is published.
-    build: { outDir: mode === 'stand-in' ? 'test-results/stand-in' : 'dist', sourcemap: false },
+    build: {
+      outDir: mode === 'stand-in' ? 'test-results/stand-in' : 'dist',
+      sourcemap: false,
+      // The sign-in package writes the code and the pass to the console with this call. `npm run dev` still does.
+      rolldownOptions: { treeshake: { manualPureFunctions: ['console.debug'] } },
+    },
     test: {
       environment: 'jsdom',
       include: ['test/**/*.test.{ts,tsx}'],

@@ -3,7 +3,7 @@ import type { Refusal } from '../smart/session';
 import { Button, IconTile } from '../system';
 import type { IconName, Tone } from '../system';
 import { clean } from '../text';
-import { refusalWords } from '../words';
+import { canSignInAgain, refusalWords } from '../sign-in-words';
 
 /** One message on a page of its own: what happened, and the way on. */
 export function Page({
@@ -39,11 +39,12 @@ export function Refused({
   onOwn: () => void;
 }) {
   const { title, text } = refusalWords(why),
-    again = why.is === 'ranOut' && why.way === 'alone';
+    again = canSignInAgain(why),
+    calm = why.is === 'ranOut' || why.is === 'unfinished';
   return (
     <Page
-      icon={why.is === 'ranOut' ? 'waiting' : 'stopped'}
-      tone={why.is === 'ranOut' ? 'check' : 'stopped'}
+      icon={calm ? 'waiting' : 'stopped'}
+      tone={calm ? 'check' : 'stopped'}
       title={title}
       actions={
         <>

@@ -1,22 +1,6 @@
 /** Every sentence that says what happened. Plain functions, so a test can compare the words with the facts. */
-import { when } from './dates';
 import { PANELS } from './domain';
-import type {
-  Allergy,
-  Amount,
-  Code,
-  Dated,
-  Panel,
-  PanelKey,
-  Panels,
-  Rest,
-  Shown,
-  Trouble,
-  Value,
-  Wait,
-} from './domain';
-import type { Refusal, Way } from './smart/session';
-import { clean } from './text';
+import type { Panel, PanelKey, Panels, Patient, Rest, Shown, Trouble, Wait } from './domain';
 
 export const NOUNS: Readonly<
   Record<PanelKey, { readonly title: string; readonly one: string; readonly many: string }>
@@ -89,7 +73,7 @@ export function troubleWords(t: Trouble): Said {
     case 'otherPatient':
       return {
         title: 'This isn’t the right patient’s record',
-        text: 'The record system sent something else than the patient who was opened. Nothing is shown.',
+        text: 'The record system sent another patient than the one who was opened. Nothing is shown.',
       };
     case 'warned':
       return {
@@ -112,92 +96,24 @@ export function waitWords(wait: Wait | null, noun: string): string {
   return `${why} Trying again in ${count(wait.seconds, 'second')}.`;
 }
 
-/* ---------- A sign-in that didn’t happen ---------- */
-
-/** The known codes, in our own words. The server’s own text could come from anybody who sends a link. */
-const ERRORS = new Map([
-  ['access_denied', 'The sign-in was cancelled, or the record system said no.'],
-  ['invalid_scope', 'The record system doesn’t offer the permissions this app asks for.'],
-  ['unauthorized_client', 'The record system doesn’t know this app.'],
-  ['invalid_client', 'The record system doesn’t know this app.'],
-  ['invalid_request', 'The record system didn’t accept the request. The launch may be too old.'],
-  ['server_error', 'The record system had a problem of its own.'],
-  ['temporarily_unavailable', 'The record system is busy at the moment.'],
-]);
-
-const FROM_CHART = 'Go back to the patient’s chart and open the app from there again.';
-
-export function refusalWords(r: Refusal): Said {
-  switch (r.is) {
-    case 'unknownServer':
-      return {
-        title: 'This record system isn’t on the list',
-        text: 'The app only talks to record systems it knows. Nothing was sent to this one.',
-      };
-    case 'noLaunchCode':
-      return {
-        title: 'The launch code is missing',
-        text: `The record system opened the app without saying for which patient. ${FROM_CHART}`,
-      };
-    case 'settings':
-      return {
-        title: {
-          noAnswer: 'The record system doesn’t answer',
-          noPkce: 'The sign-in of this record system isn’t safe enough',
-          noSignIn: 'The record system doesn’t say where to sign in',
-        }[r.why],
-        text: {
-          noAnswer: 'Its settings couldn’t be read, so nobody was signed in. Try again later.',
-          noPkce:
-            'It doesn’t offer PKCE with S256. Without that, somebody else could use the answer of the sign-in. The app stops here.',
-          noSignIn:
-            'Its settings name no address for that, or one that isn’t its own. The app stops here.',
-        }[r.why],
-      };
-    case 'notStarted':
-      return {
-        title: 'The sign-in couldn’t be started',
-        text: 'Your browser may block storage for this page. The app needs it until the sign-in is done.',
-      };
-    case 'signInError':
-      return {
-        title: 'The sign-in didn’t work',
-        text: `${ERRORS.get(r.code) ?? 'The record system sent an error this app doesn’t know.'} Nothing was read.`,
-      };
-    case 'wrongState':
-      return {
-        title: 'This answer belongs to another sign-in',
-        text: `It isn’t the one this tab was waiting for, so the app didn’t use it. ${FROM_CHART}`,
-      };
-    case 'noPass':
-      return {
-        title: 'The sign-in couldn’t be finished',
-        text: `The record system didn’t accept the last step. ${FROM_CHART}`,
-      };
-    case 'noPatient':
-      return {
-        title: 'No patient was named',
-        text: 'The sign-in worked, but the record system didn’t say whose chart to open. Nothing was read.',
-      };
-    case 'noPermissions':
-      return {
-        title: 'The record system didn’t say what it allows',
-        text: 'Without that the app can’t know what it may read, so it read nothing.',
-      };
-    case 'patientNotAllowed':
-      return {
-        title: 'The app may not read who the patient is',
-        text: 'Without a name at the top, nobody can be sure whose chart this is. So the app stops here and read nothing.',
-      };
-    case 'ranOut':
-      return { title: 'The sign-in ran out', text: wayBack(r.way) };
-  }
+/** What somebody has to know before they read anything else. */
+export function patientWarnings({ active, replaced, conditional }: Patient): string[] {
+  const state = [!active && 'isn’t active', replaced && 'was replaced by another one'].filter(
+    (x) => x !== false,
+  );
+  return [
+    ...(state.length > 0
+      ? [
+          `This patient record ${state.join(', and it ')}. Check in the record system which one is right.`,
+        ]
+      : []),
+    ...(conditional
+      ? [
+          'This patient record carries a condition this app doesn’t know. Check it in the record system.',
+        ]
+      : []),
+  ];
 }
-
-export const wayBack = (way: Way) =>
-  way === 'chart'
-    ? 'Open the app from the patient’s chart again. The launch code worked only once.'
-    : 'Sign in again to read the records as they are now.';
 
 /* ---------- What a panel says about itself ---------- */
 
@@ -237,21 +153,24 @@ export function summary(key: PanelKey, p: Panel<unknown>): string {
     case 'nothing':
       return `Looked, and found no ${many}`;
     case 'notAllowed':
-      return p.why === 'missing' ? 'Not allowed, so the app didn’t ask' : 'Not allowed';
+      return {
+        missing: 'Not allowed, so the app didn’t ask',
+        unusable: 'The app can’t use the permission, so it didn’t ask',
+        refused: 'Not allowed',
+      }[p.why];
     case 'failed':
       return 'Not read';
     case 'leftOut':
       return `0 of ${count(total(p), 'record')} shown`;
     case 'found':
     case 'part': {
-      const order =
-        p.items.length < 2
-          ? ''
-          : key === 'allergies'
-            ? ', most serious first'
-            : p.newestKnown
-              ? ', newest first'
-              : ', order not confirmed';
+      const order = !p.sorted
+        ? ''
+        : key === 'allergies'
+          ? ', most serious first'
+          : p.newestKnown
+            ? ', newest first'
+            : ', order not confirmed';
       return `${count(p.items.length, one, many)}${order}`;
     }
   }
@@ -265,7 +184,7 @@ export function deed(p: Panel<unknown>): string {
     case 'nothing':
       return 'Looked, found nothing';
     case 'notAllowed':
-      return p.why === 'missing' ? 'Didn’t ask the server' : 'Asked, and was refused';
+      return p.why === 'refused' ? 'Asked, and was refused' : 'Didn’t ask the server';
     case 'failed':
       return 'Asked, got no records';
     default:
@@ -277,11 +196,17 @@ export function deed(p: Panel<unknown>): string {
 export function gapWords(panels: Panels): string {
   const named = (is: Panel<unknown>['is']) =>
     PANELS.filter((k) => panels[k].is === is).map((k) => NOUNS[k].title);
+  const closed = (why: 'unusable' | null) =>
+    PANELS.filter((k) => {
+      const p = panels[k];
+      return p.is === 'notAllowed' && (p.why === 'unusable') === (why !== null);
+    }).map((k) => NOUNS[k].title);
   const broken = (p: Panel<unknown>) => 'rest' in p && p.rest.is !== 'none';
   const say = (words: string[], end: string) => (words.length > 0 ? `${list(words)}: ${end}.` : '');
   return (
     [
-      say(named('notAllowed'), 'not allowed to look'),
+      say(closed(null), 'not allowed to look'),
+      say(closed('unusable'), 'the app can’t use the permission'),
       say(named('part'), 'only a part was allowed'),
       say(named('leftOut'), 'no record could be shown'),
       say(named('failed'), 'not read'),
@@ -293,69 +218,4 @@ export function gapWords(panels: Panels): string {
       .filter(Boolean)
       .join(' ') || 'Every panel was read.'
   );
-}
-
-/* ---------- Names ---------- */
-
-/** The name, or what there is instead. A code alone is shown as a code, because the record does name the thing. */
-export function nameWords(
-  r: { readonly name: string | null; readonly codes: readonly Code[] },
-  kind: 'problem' | 'order' | 'value' | 'allergy',
-): string {
-  const code = clean(r.codes[0]?.code, 40);
-  if (r.name !== null) return r.name;
-  if (code !== null) return `Only a code: ${code}`;
-  return kind === 'order' ? 'The order doesn’t name the medicine' : 'Not named in the record';
-}
-
-/** Cut after the pieces are joined, or ninety short ones would fill the panel. */
-export const reactionWords = (a: Allergy) =>
-  clean(a.reactions.join(', ')) ?? 'No reaction in words';
-
-/* ---------- Dates and values ---------- */
-
-export const NO_DATE = 'No exact date in the record';
-
-/** “Since” only for the day it began. The day it was written down says something else. */
-export function dateWords({ date, dated }: Dated): string {
-  const day = when(date);
-  if (day === null) return NO_DATE;
-  return `${dated === 'start' ? 'Since' : 'Recorded'} ${day}`;
-}
-
-const NO_UNIT = 'no unit in the record';
-const plain = (a: Amount) => `${a.sign ?? ''}${a.number}`;
-const full = (a: Amount) => `${plain(a)} ${a.unit ?? `(${NO_UNIT})`}`;
-
-/** The number and what belongs to it. A value never stands without its unit, or without saying that there is none. */
-export function valueWords(v: Value): { readonly main: string; readonly small: string | null } {
-  switch (v.is) {
-    case 'amount':
-      return { main: plain(v), small: v.unit ?? NO_UNIT };
-    case 'words':
-      return { main: v.text, small: null };
-    case 'parts':
-      return {
-        main:
-          clean(
-            v.parts
-              .map((p) => `${p.name}: ${p.value.is === 'words' ? p.value.text : full(p.value)}`)
-              .join('. '),
-            600,
-          ) ?? '',
-        small: null,
-      };
-    case 'pressure': {
-      const { systolic: up, diastolic: down } = v;
-      if (up && down)
-        return up.unit === down.unit
-          ? { main: `${plain(up)}/${plain(down)}`, small: up.unit ?? NO_UNIT }
-          : { main: `${full(up)} / ${full(down)}`, small: null };
-      const one = up ?? down;
-      return {
-        main: one ? plain(one) : '',
-        small: `${one?.unit ?? NO_UNIT}, only the ${up ? 'upper' : 'lower'} number`,
-      };
-    }
-  }
 }

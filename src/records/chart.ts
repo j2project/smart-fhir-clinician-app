@@ -1,5 +1,6 @@
 /** Reads one chart: first the patient, then each panel the permissions allow. A panel nobody may read is never asked for. */
-import { PANELS, RULES, failedPanel, mostSeriousFirst, newestFirst, toPanel } from '../domain';
+import { RULES } from '../counts';
+import { BY_DATE, BY_RISK, PANELS, failedPanel, toPanel } from '../domain';
 import type {
   Panel,
   PanelKey,
@@ -8,6 +9,7 @@ import type {
   Read,
   Records,
   Rest,
+  Sorting,
   Trouble,
   Wait,
 } from '../domain';
@@ -31,8 +33,10 @@ const READING = { is: 'reading', wait: null } as const;
 
 /** Panels without a permission say so from the first moment. They never look as if something were on its way. */
 export function emptyChart(granted: Granted): Chart {
-  const first = <K extends PanelKey>(k: K): Panel<Records[K]> =>
-    accessTo(k, granted).is === 'none' ? { is: 'notAllowed', why: 'missing' } : READING;
+  const first = <K extends PanelKey>(k: K): Panel<Records[K]> => {
+    const access = accessTo(k, granted);
+    return access.is === 'none' ? { is: 'notAllowed', why: access.why } : READING;
+  };
   return {
     patient: READING,
     panels: {
@@ -49,15 +53,15 @@ export function emptyChart(granted: Granted): Chart {
 interface Kind<T> {
   readonly sort: string | null;
   readonly check: (raw: readonly unknown[], who: Who) => Checked<T>;
-  readonly compare: (a: T, b: T) => number;
+  readonly order: Sorting<T>;
 }
 
 const KINDS: { readonly [K in PanelKey]: Kind<Records[K]> } = {
-  allergies: { sort: null, check: checkAllergies, compare: mostSeriousFirst },
-  problems: { sort: '-recorded-date', check: checkProblems, compare: newestFirst },
-  orders: { sort: '-authoredon', check: checkOrders, compare: newestFirst },
-  vitals: { sort: '-date', check: checkMeasures, compare: newestFirst },
-  results: { sort: '-date', check: checkMeasures, compare: newestFirst },
+  allergies: { sort: null, check: checkAllergies, order: BY_RISK },
+  problems: { sort: '-recorded-date', check: checkProblems, order: BY_DATE },
+  orders: { sort: '-authoredon', check: checkOrders, order: BY_DATE },
+  vitals: { sort: '-date', check: checkMeasures, order: BY_DATE },
+  results: { sort: '-date', check: checkMeasures, order: BY_DATE },
 };
 
 const worse = (a: Rest, b: Rest): Rest => (a.is === 'cut' || b.is === 'none' ? a : b);
@@ -80,8 +84,8 @@ async function readPanel<K extends PanelKey>(
     access = accessTo(key, source.granted),
     allowed = source.granted.get(key),
     asked = ASKED.find((a) => a.part === key);
-  if (access.is === 'none' || !allowed || !asked || asked.type === 'Patient')
-    return { is: 'notAllowed', why: 'missing' };
+  if (access.is === 'none') return { is: 'notAllowed', why: access.why };
+  if (!allowed || !asked || asked.type === 'Patient') return { is: 'notAllowed', why: 'missing' };
   const raw: unknown[] = [],
     seen = new Set<string>();
   let rest: Rest = { is: 'none' };
@@ -108,7 +112,7 @@ async function readPanel<K extends PanelKey>(
     rest = worse(rest, reply.value.rest);
   }
   const read: Read<Records[K]> = { ...kind.check(raw, source.who), rest };
-  return toPanel(read, access, rule, kind.compare);
+  return toPanel(read, access, rule, kind.order);
 }
 
 /** Reads one panel, and says so while it waits. It’s also what “Try again” does. */
@@ -146,8 +150,8 @@ export async function readChart(
   }
   // No record is asked for, or shown, before it’s clear whose chart this is.
   const who = checkPatient(reply.value, source.who);
-  if (!who) {
-    set({ is: 'failed', trouble: { is: 'otherPatient' } });
+  if (typeof who === 'string') {
+    set({ is: 'failed', trouble: { is: who } });
     return;
   }
   set({ is: 'read', who });
