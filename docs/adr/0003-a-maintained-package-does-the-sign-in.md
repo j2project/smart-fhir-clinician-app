@@ -5,7 +5,7 @@
 - Decided by: Julian Gutierrez
 
 ## Situation
-A sign-in has about ten steps, and a mistake in one of them doesn’t show. The other repos use no packages except React.
+A sign-in has about ten steps, and a mistake in one of them doesn’t show. A package takes that work off us, and it’s code that nobody here has read line by line.
 
 ## Options
 | Option | What it gives | What it costs |
@@ -22,6 +22,8 @@ A sign-in has about ten steps, and a mistake in one of them doesn’t show. The 
 - The stand-in server in the tests checks each step from the other side, so we notice if an update changes one.
 - Its size counts toward the 200 kB. The app loads it only when somebody signs in, which takes about 11 kB off the first download.
 - It puts the code from the address into its request without encoding it, and it would read more from the address than it needs. The wrapper encodes the code, and the launch page empties the address first.
+- It prints the code and the pass in the browser’s console. The finished build leaves those calls out, and two tests look for them. `npm run dev` still prints them.
+- It can’t be told to stop waiting. The wrapper counts ten seconds for each step, and throws away what comes later.
 
 ## When to look again
 When it has had no update for a year, or when it can’t be told to require PKCE.

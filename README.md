@@ -22,7 +22,7 @@ Think of a clinician who is about to prescribe a painkiller. The medicines panel
 
 - **Not allowed** is a closed door with its own words. The app doesn’t even send that search.
 - **Nothing on file** appears only after a search that was allowed, worked and found nothing.
-- **Left out** is counted, with the reason one click away: entered in error, stopped, filed under another patient.
+- **Left out** is counted, with the reason and the date one click away: entered in error, stopped, filed under another patient. When a newer value was left out, the one on the screen isn’t called the latest.
 - **Only a part was allowed** says which part.
 
 The patient’s name, birth date and record number stay at the top while the chart scrolls. A value never stands without its unit and date, or without saying that they’re missing. The app gives no advice and draws no arrows, because it doesn’t know what is better for this patient.
@@ -71,8 +71,9 @@ npm run dev
 - The browser holds the sign-in. That is acceptable for made-up patients only. A version for real ones needs a server that holds it.
 - The practice server doesn’t enforce permissions. The app keeps to them by itself, and the tests count what it asks for.
 - Some record systems keep the name of a medicine in a separate record. The app doesn’t read those, so it says “The order doesn’t name the medicine”.
-- A number loses its last zero on the way: a record that says 7.0 is shown as 7. The browser reads it that way.
-- No clinician has tried it, and no person from the field has reviewed it.
+- Values are never rounded. Some at the practice server have up to 14 decimals, such as 193.57441248970937, and the chart shows them all. Only a zero at the end gets lost: 7.0 is shown as 7, because the browser reads it that way.
+- It knows “no known allergies” and “not asked” by their codes and by the usual English words. In other languages it knows only the codes.
+- An AI reviewer that didn’t build it went through the code, and what it found is in the [defects](docs/defects.md). No clinician has tried the app, and no person from the field has reviewed it.
 - Automated accessibility checks pass, but nobody has gone through it with a screen reader yet. Only Chrome has been tested.
 
 ## Related work

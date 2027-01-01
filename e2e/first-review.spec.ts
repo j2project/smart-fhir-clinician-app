@@ -270,6 +270,11 @@ test('a double click on “Open it with the practice server” doesn’t stop th
     if (!box) throw new Error('No button');
     await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2, { delay: 40 });
     await expect(title(page)).toHaveText('Opening the practice server');
+    // Whatever the layout is: where the two buttons meet, the second click lands on this one.
+    await page
+      .getByRole('button', { name: 'Use the app’s own records' })
+      .dispatchEvent('click', { detail: 2 });
+    await expect(title(page)).toHaveText('Opening the practice server');
     server.letGo();
     await expect(page.getByRole('link', { name: 'walter' })).toBeVisible();
     await page.close();

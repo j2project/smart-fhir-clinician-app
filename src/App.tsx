@@ -141,8 +141,7 @@ function Screens({ now, setNow }: { now: Now; setNow: (now: Now) => void }) {
         <Button
           icon="record"
           tip="Stops the sign-in, and shows made-up patients that come with the app"
-          // The second click of a double click on “Open it with the practice server” may land here.
-          onClick={(e) => e.detail < 2 && goOwn()}
+          onClick={goOwn}
         >
           Use the app’s own records
         </Button>

@@ -69,11 +69,11 @@ flowchart TB
 |---|---|---|---|
 | Launch page | `src/launch.ts` | Reads the address once and empties it, clears the old visit, passes on only `iss` and `launch`, or the code and `state` on the way back | Server list, Sign-in |
 | Server list | `src/smart/servers.ts` | The allowed record servers and the app’s id at each. No secret | Nothing |
-| Sign-in | `src/smart/session.ts` | The only file that touches the sign-in package. Reads and checks the server’s settings first. Gives back the patient, the permissions and the end time | The package, Zod, `src/permissions.ts` |
+| Sign-in | `src/smart/session.ts`, `src/smart/tab.ts` | The first is the only file that touches the sign-in package. It reads and checks the server’s settings first, gives each step ten seconds, and gives back the patient, the permissions and the end time. The second is what the tab remembers: a sign-in, or a note that there was one | The package, Zod, `src/permissions.ts` |
 | Record reader | `src/records/reader.ts`, `src/records/chart.ts`, `src/records/source.ts` | The first searches by `POST`, pages, waits, compares each address with the allowed one, and turns errors into one type. The second reads the patient first, then each panel that is allowed. The third is the interface that both sources of records share | Sign-in, Record check, Chart rules, Zod |
 | Own records | `src/records/own.ts`, `src/records/own-data.ts` | Three made-up patients, behind the same interface as the reader, and what the demo controls change | `src/permissions.ts` |
-| Record check | `src/records/check.ts`, `src/records/shapes.ts` | Takes `unknown` and the patient’s id, gives back the app’s own types, refuses another patient’s record, and says what it left out | Zod |
-| Chart rules | `src/domain.ts`, `src/together.ts`, `src/permissions.ts`, `src/dates.ts`, `src/words.ts`, `src/text.ts` | Turn records and permissions into panels, and panels into words. No React, no network. Everything is handed to them | Each other |
+| Record check | `src/records/check.ts`, `src/records/shapes.ts`, `src/records/concepts.ts`, `src/records/statements.ts`, `src/records/values.ts` | Takes `unknown` and the patient’s id, gives back the app’s own types, refuses another patient’s record, and says what it left out. The last three read codes, sentences such as “no known allergies”, and values | Zod |
+| Chart rules | `src/domain.ts`, `src/counts.ts`, `src/together.ts`, `src/permissions.ts`, `src/dates.ts`, `src/words.ts`, `src/record-words.ts`, `src/sign-in-words.ts`, `src/text.ts` | Turn records and permissions into panels, and panels into words. `src/counts.ts` says what counts in which panel. No React, no network. Everything is handed to them | Each other |
 | Screens | `src/App.tsx`, `src/main.tsx`, `src/links.ts`, `src/screens/` | Show panels. Never see FHIR and never call the network. Links out of the app open in a tab of their own | Chart rules, and `src/App.tsx` starts and ends a visit |
 
 **The rule that holds it together:** `src/domain.ts` has one type for a panel, and it has seven cases: still reading, found, nothing on file, only a part allowed, not allowed, everything left out, and failed. A screen can’t forget one, because the build breaks.
@@ -168,11 +168,15 @@ sequenceDiagram
 |---|---|---|
 | The address isn’t on the list | A page that names the address and says nothing was sent | R1 |
 | The server’s settings can’t be read, or its sign-in isn’t safe enough | A page that says which, before anybody signs in | R2 |
+| A step of the sign-in gets no answer | A way out from the start, and after ten seconds a page that says so | R17 |
+| The page is loaded again in the middle of a sign-in, or after it ran out | What happened, and the ways on. Never the demo by itself | R9 |
 | A permission is missing | “Not allowed to look” on that panel only | R6 |
 | 403 for one search | The same words. No second try | R17 |
 | 429 or 503 | “The record system is busy”, and up to two more tries. The practice server doesn’t let a browser read how long to wait, so it’s 5 seconds, then 20 | R18 |
 | No answer | What was read stays, with its time. A way to the app’s own records | R17, R22 |
 | A record can’t be read | “1 left out”, with the reason one click away | R12 |
+| A record that could be newer was left out | “A newer one was left out”, beside the value that would be the latest | R11 |
+| The patient’s record isn’t active, or was replaced | A warning above everything else on the page | R8 |
 | The server adds a warning to its answer | “The record system added a warning”. Not “nothing on file” | R7 |
 | All records of a panel were left out | “3 records, none could be used”, with the reasons. Not “nothing on file” | R26 |
 | The sign-in comes back with an error | The reason in the app’s own words, and the way back | R27 |
@@ -183,11 +187,14 @@ sequenceDiagram
 stateDiagram-v2
   %% view: states
   accTitle: What can happen to one visit
-  accDescr: A visit starts by checking the server. It is refused, or it goes to sign-in, then to reading, then to open. An open visit can run out. If the app was opened by itself, the person signs in again. Otherwise the visit ends, and the app is opened from the chart again.
+  accDescr: A visit starts by checking the server. It is refused, or it goes to sign-in, then to reading, then to open. A sign-in that is left half way, or gets no answer, is unfinished. An open visit can run out. If the app was opened by itself, the person can sign in again in both cases. Otherwise the visit ends, and the app is opened from the chart again.
   [*] --> Checking
   Checking --> Refused: address not on the list, or no PKCE
   Checking --> SigningIn: address allowed
   SigningIn --> Refused: state differs, or no patient
+  SigningIn --> Unfinished: left half way, or no answer
+  Unfinished --> SigningIn: opened by itself
+  Unfinished --> [*]: opened from a chart
   SigningIn --> Reading: pass received
   Reading --> Open: every panel has an answer
   Open --> RanOut: sign-in ended

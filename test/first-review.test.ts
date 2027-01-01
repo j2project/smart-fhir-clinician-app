@@ -108,6 +108,13 @@ describe('“no known allergies” looks like a fact only when it is one', () =>
     const { statements, clashes: found } = allergyView(items);
     expect(statements.map((s) => isSettled(s, found))).toEqual([false]);
   });
+
+  it('R25 asks the record itself too, and doesn’t rely on the mark alone', () => {
+    const { items } = allergies(
+      allergy(NO_KNOWN, { verificationStatus: status('verification', 'unconfirmed') }),
+    );
+    expect(items.map((x) => isSettled({ ...x, mark: null }, []))).toEqual([false]);
+  });
 });
 
 describe('a sentence is never counted as an allergy', () => {

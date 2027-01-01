@@ -1,6 +1,6 @@
 # Defects
 
-What was wrong while version 0.1.0 was built, how it was found, and the test that would catch it now. A defect is listed when it was in code that already passed its tests, or when a check stopped it.
+What was wrong while version 0.1.0 was built, how it was found, and the test that would catch it now. A defect is listed when it was in code that already passed its tests, or when a check stopped it. D24 to D41 come from one review by an AI that had no part in building the app. No person from the field has looked at it.
 
 **Open:** none that is serious.
 
@@ -29,3 +29,23 @@ What was wrong while version 0.1.0 was built, how it was found, and the test tha
 | D21 | In the browser tests, one test took over the server settings of the test before it | A browser test | Low | The server is reset before every test | Every test in `e2e/sign-in.spec.ts` |
 | D22 | A blood pressure with many decimals was cut inside a number at the end of the line, so 71.89917020752387 looked like two numbers | The practice server’s own records | Medium | A line ends after the slash, and a long number gets the whole line | `e2e/sign-in.spec.ts`, R15 |
 | D23 | The choice in the demo controls was cut off at the end, also in the picture for the README | Looking at the pictures | Low | Shorter choices | `e2e/flow.spec.ts`, every choice |
+| D24 | In the browser’s console, the sign-in package printed the code, its proof, the pass and the patient’s id. Also in the finished build | The independent AI review | High | The finished build leaves those calls out | `e2e/first-review.spec.ts` and `e2e/build.spec.ts`, R23 |
+| D25 | “No known allergies” that nobody had confirmed stood there in green, without its mark | The independent AI review | High | The mark is shown, and green needs a confirmed, active record | `test/first-review.test.ts`, R25 |
+| D26 | “Patient not asked” and “NKDA” were counted as allergies. “No known allergy” beside “no known food allergy” was called a contradiction | The independent AI review | High | More codes, each looked up, and whole texts. Two that both say “none” never disagree | `test/first-review.test.ts`, R25 |
+| D27 | A newer value was left out because of its status, and one from June stood there as the latest. The same when only a part was allowed, or when the server had added a warning | The independent AI review | High | What was left out keeps its date, and “latest” needs proof | `test/first-review.test.ts`, R11 |
+| D28 | A reload in the middle of a sign-in, or after it ran out, opened the chart of a demo patient without a word | The independent AI review | High | The tab remembers that it had a visit, and the person chooses | `e2e/first-review.spec.ts`, R9 |
+| D29 | “No known allergies” beside “nobody asked”, and “nobody asked” beside a peanut allergy, had no note | The independent AI review | Medium | All records about allergies are compared with each other | `test/first-review.test.ts`, R25 |
+| D30 | Opened by itself, the app sent people “back to the patient’s chart”, and there was none | The independent AI review | Medium | The app remembers how it was opened, and offers “Sign in again” | `e2e/first-review.spec.ts`, R16 |
+| D31 | When the record system didn’t answer the last step, the page waited for 58 seconds and had no button | The independent AI review | Medium | Ten seconds for each step, a way out from the start, and a late answer changes nothing | `e2e/first-review.spec.ts`, R17 |
+| D32 | One record held a blood pressure, a pulse and an oxygen value. Only the blood pressure was shown, and nothing said so | The independent AI review | High | The other parts are shown, and what can’t be read is counted | `test/first-review.test.ts`, R12 |
+| D33 | “Newest first” for problems without any date, and “most serious first” for allergies without a risk | The independent AI review | Medium | An order is claimed only when every record has what it’s sorted by | `test/first-review.test.ts`, R11 |
+| D34 | A severe reaction with a low risk showed “Low risk” and not “severe” | The independent AI review | High | The severity stands beside the risk, as the record has it | `test/first-review.test.ts`, “how bad a reaction was” |
+| D35 | A screen reader didn’t hear that the patient couldn’t be read | The independent AI review | Medium | The title of that page is announced | `e2e/first-review.spec.ts`, R24 |
+| D36 | Three guards had no test that noticed when they were gone: which records are open (R22), the page that Chrome kept in memory (R9), and the second look at the settings (R2) | The independent AI review | Medium | A test for each, tried with the guard taken out | `e2e/flow.spec.ts`, `e2e/first-review.spec.ts`, `test/sign-in.test.ts` |
+| D37 | A permission with a limit the app can’t use was called missing. A patient’s record in a wrong shape was called somebody else’s | The independent AI review | Medium | Each has its own reason | `test/first-review.test.ts`, R5, R8 |
+| D38 | A patient’s record that was replaced by another one looked like any other | The independent AI review | High | A warning above everything else on the page | `e2e/first-review.spec.ts`, R8 |
+| D39 | The first screen didn’t say what there is to see | The independent AI review | Low | One line in the demo controls | `e2e/flow.spec.ts` |
+| D40 | With text at twice the size on a phone, words broke in the middle | The independent AI review | Low | The name stands above the value there | `e2e/flow.spec.ts`, text at twice the size |
+| D41 | These papers said more than was true: what the content policy stops, and what other repos use | The independent AI review | Medium | Each sentence says only what is true today | None. It takes a reader |
+| D42 | The second look at the server’s settings compared the address of the sign-in, and not the one that gets the code | Looking for the same mistake elsewhere | Medium | Both are compared | `test/sign-in.test.ts`, R2 |
+| D43 | “No known problems” and “no known medications” stood on the chart as a problem and a medicine | Looking for the same mistake elsewhere | Medium | They’re left out, with the reason | `test/first-review.test.ts`, R13 |

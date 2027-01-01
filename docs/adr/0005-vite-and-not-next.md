@@ -5,7 +5,7 @@
 - Decided by: Julian Gutierrez
 
 ## Situation
-The app opens inside another system, behind a sign-in, for one patient. The notes summarizer in the same series uses Next.js, so people will ask why this one doesn’t.
+The app opens inside another system, behind a sign-in, for one patient. Many React apps start with Next.js, so people will ask why this one doesn’t.
 
 ## Options
 | Option | What it gives | What it costs |
