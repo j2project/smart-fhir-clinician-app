@@ -80,4 +80,16 @@ export const VIEWS: readonly View[] = [
     go: seen('This answer belongs to another sign-in'),
   },
   { name: 'No page', path: '/#/somewhere', go: seen('There is no page at this address') },
+  {
+    // Last, because this tab then remembers a visit.
+    name: 'Tab after a visit',
+    path: '/',
+    go: async (page) => {
+      await page.evaluate(() =>
+        sessionStorage.setItem('smart-fhir-clinician-app', '{"over":"ranOut","way":"alone"}'),
+      );
+      await page.reload();
+      await seen('The sign-in ran out')(page);
+    },
+  },
 ];

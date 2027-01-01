@@ -27,7 +27,8 @@ async function buildFor(server: string, folder: string) {
   const vite = path.resolve('node_modules/vite/bin/vite.js');
   await promisify(execFile)(
     process.execPath,
-    [vite, 'build', '--mode', 'stand-in', '--outDir', folder, '--emptyOutDir'],
+    // Several workers build at once. Each has a folder of its own, so none has to wait for another.
+    [vite, 'build', '--mode', 'stand-in', '--outDir', folder, '--emptyOutDir', '--bypass-lock'],
     { env: { ...process.env, NODE_ENV: 'production', STAND_IN_SERVER: server } },
   );
 }
