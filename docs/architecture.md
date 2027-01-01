@@ -13,7 +13,7 @@ A browser app without a server of its own. It signs in to a health record system
 | Q1 | Honest gaps | 0 panels that look empty when the permission is missing or narrower, in all 5 panels | `test/domain.test.ts` for each panel, `e2e/sign-in.spec.ts` in the browser | Checked on every push |
 | Q2 | Least access | 0 requests for a record type that wasn’t granted, and 0 to an address that isn’t on the list | The stand-in server and the browser tests see every request that leaves the page | Checked on every push |
 | Q3 | Works without the outside | With the network off, every patient and every case of the demo appears in under 1 second, once the page is loaded | `e2e/flow.spec.ts` | Checked on every push |
-| Q4 | Size | First download under 200 kB compressed | `e2e/build.spec.ts` weighs the finished files | Measured, 2026-12-31: 187 kB. Checked on every push |
+| Q4 | Size | First download under 200 kB compressed | `e2e/build.spec.ts` weighs the finished files | Measured, 2026-12-31: 190 kB. Checked on every push |
 | Q5 | Accessibility | 0 findings in automated WCAG 2.2 AA checks, in every view | axe in the browser tests | Checked on every push |
 
 **Limits we were given:** GitHub Pages only, so no server code and no response headers. Made-up data only. React 19.3, Vite 8.4 and TypeScript 6.0: the lint tools don’t accept TypeScript 7 yet. No cost.
