@@ -2,6 +2,8 @@
 
 # SMART on FHIR Clinician App
 
+[![Check and publish](https://github.com/j2project/smart-fhir-clinician-app/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/j2project/smart-fhir-clinician-app/actions/workflows/check.yml)
+
 A clinician opens this app from inside a health record system and sees one patient’s allergies, problems, medicine orders, vital signs and results. Beside them, the app shows what it asked to see and what it was allowed to see.
 
 **[Try it](https://j2project.github.io/smart-fhir-clinician-app/)** · [Technical specification](docs/technical-specification.md) · [Architecture](docs/architecture.md) · [Design decisions](docs/design-decisions.md) · [Release notes](docs/releases/0.1.0.md)
@@ -58,7 +60,7 @@ It signs in the way health record systems expect (SMART App Launch 2.2.0 with PK
 You need Node 22 or newer. There’s no account to create and no key to add.
 
 ```console
-npm install
+npm ci
 npm run dev
 ```
 
