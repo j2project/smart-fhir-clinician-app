@@ -344,8 +344,9 @@ test('R9 a page that Chrome kept in memory doesn’t bring back the patient befo
   site,
 }) => {
   // Playwright switches that memory off. This Chrome has it, the way a person’s own does.
+  // The small browser that CI uses for the other tests never has it, so CI takes the whole Chromium here.
   const browser = await chromium.launch({
-    ...(process.env.CI ? {} : { channel: 'chrome' }),
+    channel: process.env.CI ? 'chromium' : 'chrome',
     ignoreDefaultArgs: ['--disable-back-forward-cache'],
   });
   try {
