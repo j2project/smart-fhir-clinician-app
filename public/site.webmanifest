@@ -1,0 +1,23 @@
+{
+  "name": "SMART on FHIR Clinician App by j2pro",
+  "short_name": "SMART on FHIR Clinician App",
+  "description": "One patient’s chart, opened from a health record system, where a panel nobody may read never looks empty.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f5",
+  "theme_color": "#0b141b",
+  "icons": [
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

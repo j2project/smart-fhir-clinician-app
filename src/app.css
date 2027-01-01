@@ -1,0 +1,524 @@
+/* SMART on FHIR Clinician App: only what this app needs beyond the shared system. */
+
+/* The page header and the patient stay at the top, so a focused control must stop below both. */
+html {
+  scroll-padding-block-start: 13rem;
+}
+main {
+  padding-block: var(--space-5) var(--space-10);
+}
+code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.about-list {
+  list-style: revert;
+  padding-inline-start: 1.25em;
+  display: grid;
+  gap: var(--space-1);
+}
+
+/* Around the chart, never part of it */
+.mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-decorative);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+.mode__what {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  align-self: center;
+  margin-inline-end: auto;
+}
+.mode__what .small {
+  display: block;
+}
+.pick {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1 1 15.25rem;
+  max-inline-size: 22rem;
+}
+.pick .j-input {
+  padding-inline: 0.75em;
+  font-size: 1rem;
+}
+.pick label {
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+@media (max-width: 40em) {
+  .mode__what,
+  .mode__go,
+  .pick {
+    flex: 1 1 100%;
+    max-inline-size: none;
+  }
+  .mode__go .j-btn {
+    inline-size: 100%;
+  }
+}
+
+/* Whose chart this is */
+.banner {
+  position: sticky;
+  inset-block-start: calc(4rem + 1px);
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-8);
+  padding: var(--space-3) clamp(1rem, 0.8rem + 0.8vw, 1.5rem);
+  border: 1px solid var(--border-structural);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lift);
+}
+.banner h1 {
+  font-size: clamp(1.25rem, 1.1rem + 0.9vw, 1.75rem);
+}
+.banner dl {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1;
+  gap: var(--space-1) var(--space-6);
+}
+.banner dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5em;
+  align-items: baseline;
+}
+.banner dt {
+  font-size: var(--step--1);
+  color: var(--text-muted);
+}
+.banner dd {
+  font-weight: 600;
+}
+.banner dd .muted {
+  font-weight: 400;
+}
+.banner__read {
+  margin-inline-start: auto;
+}
+.banner__read[data-over] {
+  color: var(--evidence-provisional);
+}
+@media (max-width: 40em) {
+  .panel__head p {
+    flex-basis: 100%;
+    margin-inline-start: 1.85rem;
+  }
+  .banner {
+    padding-block: var(--space-2);
+  }
+  .banner dl {
+    flex-basis: 100%;
+    font-size: var(--step--1);
+    gap: 0 var(--space-4);
+  }
+  .banner__read {
+    margin-inline-start: 0;
+  }
+}
+/* On a very low screen, or with very large text, the two bars would cover the chart. */
+.banner[data-loose] {
+  position: static;
+}
+html:has(.banner[data-loose]) {
+  scroll-padding-block-start: 5rem;
+}
+
+/* The chart, with the permissions beside it */
+.chart {
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
+}
+.panels {
+  display: grid;
+  gap: var(--space-4);
+}
+@media (min-width: 48em) {
+  .panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .panel[data-panel='allergies'] {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 64rem) {
+  .chart {
+    grid-template-columns: minmax(0, 1fr) 23.5rem;
+  }
+}
+
+/* A record can hold a word as long as it likes. */
+.banner,
+.panel,
+.asked,
+.page {
+  overflow-wrap: anywhere;
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr auto;
+  gap: var(--space-3);
+}
+.panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.6rem;
+}
+.panel__head h2 {
+  font-size: 1.1875rem;
+}
+.panel__head p {
+  margin-inline-start: auto;
+}
+.panel__note {
+  grid-row: 2;
+}
+.panel__body {
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-content: start;
+}
+.gate {
+  grid-row: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5em;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+.gate span {
+  flex: 1;
+  white-space: nowrap;
+}
+.gate[data-is='all'] .j-icon {
+  color: var(--evidence-confirmed);
+}
+.gate:not([data-is='all']) {
+  color: var(--text-primary);
+}
+.gate:not([data-is='all']) span {
+  font-weight: 600;
+}
+
+/* A closed door: striped, framed, and with its own words */
+.closed {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  border: 1.5px solid var(--tone);
+  border-radius: var(--radius-md);
+  background: var(--tone-bg);
+  overflow: hidden;
+}
+.closed > .stack {
+  padding: var(--space-4);
+}
+.closed__door {
+  display: grid;
+  place-items: center;
+  border-inline-end: 1.5px solid var(--tone);
+  color: var(--tone);
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--tone) 34%, transparent) 0 2px,
+    transparent 2px 9px
+  );
+}
+.closed__door .j-icon {
+  padding: 0.35rem;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: 50%;
+  background: var(--tone-bg);
+}
+@media (max-width: 30em) {
+  .closed {
+    grid-template-columns: 3rem minmax(0, 1fr);
+  }
+  .closed__door .j-icon {
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+  }
+}
+
+.message {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+/* Lists */
+.lines,
+.measures,
+.left-out,
+.all-values {
+  display: grid;
+}
+.lines li,
+.left-out li,
+.all-values li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem var(--space-3);
+  padding-block: 0.6rem;
+}
+.lines li:first-child,
+.measures li:first-child,
+.left-out li:first-child {
+  padding-block-start: 0;
+}
+.lines li + li,
+.measures li + li,
+.left-out li + li,
+.all-values li + li {
+  border-block-start: 1px solid var(--border-subtle);
+}
+.lines__name {
+  flex: 1 1 100%;
+  font-weight: 600;
+}
+.left-out li > :first-child {
+  flex: 1 1 11rem;
+}
+.left-out li > :last-child {
+  flex: 1 1 11rem;
+}
+
+.allergies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: var(--space-3);
+}
+.allergies li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-decorative);
+  border-radius: var(--radius-md);
+}
+.allergies li[data-high] {
+  border: 1.5px solid var(--evidence-provisional);
+}
+.allergies__name {
+  flex: 1;
+  font-weight: 650;
+  font-size: 1.0625rem;
+}
+.allergies li > .small {
+  flex: 1 1 100%;
+}
+
+.measures li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 0.2rem var(--space-3);
+  align-items: baseline;
+  padding-block: 0.6rem;
+}
+.measures {
+  container-type: inline-size;
+}
+/* A number with many decimals needs the whole line. Cut in two, it reads as two numbers. */
+@container (max-width: 25rem) {
+  .measures li:has([data-long]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.reading {
+  display: grid;
+  gap: 0.15rem;
+  justify-items: start;
+}
+.reading__range {
+  display: block;
+}
+.value__main {
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.value[data-long] .value__main {
+  font-size: 1rem;
+  font-weight: 550;
+}
+.all-values .value {
+  margin-inline-start: auto;
+}
+.all-values .value__main {
+  font-size: 1rem;
+}
+.all-values li > .small {
+  flex: 1 1 100%;
+}
+
+/* Asked and allowed */
+.asked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.asked h2 {
+  font-size: 1.1875rem;
+}
+.asked--line {
+  padding-block: 0;
+}
+.asked--line h2 {
+  font-size: 1.0625rem;
+}
+.asked--line > .j-more {
+  border-block-start: 0;
+}
+.asked__line {
+  display: grid;
+  gap: 0.1rem;
+  font-weight: 400;
+}
+.ledger {
+  inline-size: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.ledger th {
+  text-align: start;
+  font-weight: 400;
+}
+.ledger thead th {
+  padding-block-end: var(--space-2);
+  font-size: var(--step--1);
+  color: var(--text-muted);
+}
+.ledger tbody :is(th, td) {
+  padding-block: 0.6rem;
+  border-block-start: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+.ledger tbody th {
+  inline-size: 49%;
+  padding-inline-end: var(--space-2);
+}
+.ledger__name {
+  display: block;
+  font-weight: 600;
+}
+.ledger code {
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.ledger__cell {
+  color: var(--tone);
+  display: flex;
+  gap: var(--space-2);
+}
+.ledger__answer {
+  min-inline-size: 0;
+}
+.ledger__word {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  font-weight: 650;
+}
+.ledger__answer .small {
+  display: block;
+}
+.wire {
+  flex: none;
+  inline-size: 3.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wire__dot {
+  fill: currentColor;
+  stroke: none;
+}
+.wire__soft {
+  fill: var(--tone-bg);
+}
+/* Very large text on a phone: each answer goes under its question. */
+.asked {
+  container-type: inline-size;
+}
+@container (max-width: 12rem) {
+  .ledger :is(tr, th, td) {
+    display: block;
+    inline-size: auto;
+  }
+  .ledger thead {
+    display: none;
+  }
+  .ledger tbody td {
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+}
+.words {
+  display: grid;
+  gap: var(--space-1);
+}
+.words dt {
+  font-size: var(--step--1);
+  color: var(--text-muted);
+}
+.words dd + dt {
+  margin-block-start: var(--space-2);
+}
+.words code {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  font-size: 0.75rem;
+}
+
+/* One message on a page of its own */
+.page {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  max-inline-size: 44rem;
+  margin: var(--space-6) auto;
+  padding: clamp(1.25rem, 0.8rem + 2vw, 2.5rem);
+}
+.page > .j-skeleton,
+.page > .words {
+  inline-size: 100%;
+}
+.page > p {
+  max-inline-size: 58ch;
+}
+.ran-out {
+  display: grid;
+  gap: var(--space-3);
+}
